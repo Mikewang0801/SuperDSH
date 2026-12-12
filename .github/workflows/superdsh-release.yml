@@ -26,6 +26,16 @@ on:
         type: boolean
         default: false
         required: true
+      platform:
+        description: 'Target platforms to build (use windows/linux/macos to supplement an existing release)'
+        type: choice
+        options:
+          - all
+          - windows
+          - linux
+          - macos
+        default: all
+        required: true
 
 concurrency:
   group: superdsh-release-${{ github.ref }}
@@ -63,6 +73,7 @@ jobs:
 
   package-plugins-bundle:
     needs: prepare-meta
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -88,6 +99,7 @@ jobs:
 
   package-windows-x64:
     needs: prepare-meta
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'windows'
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -126,6 +138,7 @@ jobs:
 
   package-linux:
     needs: prepare-meta
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'linux'
     strategy:
       fail-fast: false
       matrix:
@@ -171,6 +184,7 @@ jobs:
 
   package-macos-arm64:
     needs: prepare-meta
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'macos'
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
@@ -203,7 +217,7 @@ jobs:
 
   package-macos-x64:
     needs: prepare-meta
-    if: inputs.include_macos_intel == true || startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (inputs.include_macos_intel == true && (inputs.platform == 'all' || inputs.platform == 'macos'))
     runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
@@ -253,11 +267,25 @@ jobs:
           path: collected-artifacts
           merge-multiple: true
       - name: Generate SHA256SUMS and Release Notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare-meta.outputs.tag }}
+          PLATFORM: ${{ inputs.platform || 'all' }}
         shell: bash
         run: |
-          TAG="${{ needs.prepare-meta.outputs.tag }}"
           cd collected-artifacts
-          sha256sum * > SHA256SUMS.txt
+          sha256sum * > NEW_SUMS.txt
+          if [[ "$PLATFORM" != "all" ]] && gh release view "$TAG" >/dev/null 2>&1; then
+            gh release download "$TAG" -p SHA256SUMS.txt -O OLD_SUMS.txt 2>/dev/null || true
+          fi
+          if [[ -f OLD_SUMS.txt ]]; then
+            awk 'FNR==NR { seen[$2]=1; next } !seen[$2]' NEW_SUMS.txt OLD_SUMS.txt > MERGED_SUMS.txt
+            cat NEW_SUMS.txt >> MERGED_SUMS.txt
+            LC_ALL=C sort -k2,2 MERGED_SUMS.txt > SHA256SUMS.txt
+            rm -f OLD_SUMS.txt NEW_SUMS.txt MERGED_SUMS.txt
+          else
+            mv NEW_SUMS.txt SHA256SUMS.txt
+          fi
           cat <<EOF > RELEASE_NOTES.md
           # SuperDSH ${TAG}
 
