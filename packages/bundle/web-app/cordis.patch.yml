@@ -436,6 +436,9 @@
     # SuperDSH Token usage analytics dashboard.
     - id: superdsh-usage
       name: superdsh-usage
+    # SuperDSH browser-native voice dictation & reply read-aloud.
+    - id: superdsh-voice
+      name: superdsh-voice
 
     - id: ui-attachment
       name: '@deepseek-ai/dsh-client-ui-attachment'

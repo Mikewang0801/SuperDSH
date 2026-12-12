@@ -574,6 +574,7 @@
       "@agents-anywhere/dsh-bridge-next/client": ["./plugins/agents-anywhere-bridge/src/client/index.tsx"],
       "superdsh-brand/client": ["./plugins/superdsh-brand/src/client/index.tsx"],
       "superdsh-usage/client": ["./plugins/superdsh-usage/src/client/index.tsx"],
+      "superdsh-voice/client": ["./plugins/superdsh-voice/src/client/index.tsx"],
       // BEGIN generated package aliases — pnpm run gen-tsconfig-paths
       "@deepseek-ai/dsh-acp": ["./packages/acp/acp/src"],
       "@deepseek-ai/dsh-acp-app": ["./packages/bundle/acp-app/src"],
