@@ -610,6 +610,9 @@ importers:
       superdsh-brand:
         specifier: workspace:*
         version: link:../../plugins/superdsh-brand
+      superdsh-presets:
+        specifier: workspace:*
+        version: link:../../plugins/superdsh-presets
     devDependencies:
       '@agentclientprotocol/sdk':
         specifier: 1.4.0
@@ -3914,6 +3917,9 @@ importers:
       superdsh-brand:
         specifier: workspace:*
         version: link:../../../plugins/superdsh-brand
+      superdsh-presets:
+        specifier: workspace:*
+        version: link:../../../plugins/superdsh-presets
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: workspace:~
@@ -23651,6 +23657,73 @@ importers:
       typescript:
         specifier: 6.0.3
         version: 6.0.3
+
+  plugins/superdsh-presets:
+    dependencies:
+      '@deepseek-ai/dsh-agent-instructions':
+        specifier: workspace:*
+        version: link:../../packages/context/agent-instructions
+      '@deepseek-ai/dsh-agent-preset-registry':
+        specifier: workspace:*
+        version: link:../../packages/preset/agent-preset-registry
+      '@deepseek-ai/dsh-command-compact':
+        specifier: workspace:*
+        version: link:../../packages/compaction/command-compact
+      '@deepseek-ai/dsh-compaction-basic':
+        specifier: workspace:*
+        version: link:../../packages/compaction/compaction-basic
+      '@deepseek-ai/dsh-compaction-tool-result-pruner':
+        specifier: workspace:*
+        version: link:../../packages/compaction/compaction-tool-result-pruner
+      '@deepseek-ai/dsh-memory':
+        specifier: workspace:*
+        version: link:../../packages/memory/memory
+      '@deepseek-ai/dsh-persona':
+        specifier: workspace:*
+        version: link:../../packages/preset/persona
+      '@deepseek-ai/dsh-skill-filesystem':
+        specifier: workspace:*
+        version: link:../../packages/skill/skill-filesystem
+      '@deepseek-ai/dsh-time-context':
+        specifier: workspace:*
+        version: link:../../packages/context/time-context
+      '@deepseek-ai/dsh-tool-ask-user':
+        specifier: workspace:*
+        version: link:../../packages/interaction/tool-ask-user
+      '@deepseek-ai/dsh-tool-document':
+        specifier: workspace:*
+        version: link:../../packages/document/tool-document
+      '@deepseek-ai/dsh-tool-fs':
+        specifier: workspace:*
+        version: link:../../packages/fs/tool-fs
+      '@deepseek-ai/dsh-tool-fs-search':
+        specifier: workspace:*
+        version: link:../../packages/fs/tool-fs-search
+      '@deepseek-ai/dsh-tool-present':
+        specifier: workspace:*
+        version: link:../../packages/deliverables/tool-present
+      '@deepseek-ai/dsh-tool-skill':
+        specifier: workspace:*
+        version: link:../../packages/skill/tool-skill
+      '@deepseek-ai/dsh-tool-todo':
+        specifier: workspace:*
+        version: link:../../packages/todo/tool-todo
+      '@deepseek-ai/dsh-tool-web':
+        specifier: workspace:*
+        version: link:../../packages/web/tool-web
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../vendor/cordis
+      tsdown:
+        specifier: 0.22.2
+        version: 0.22.2(oxc-resolver@11.20.0)(publint@0.3.24)(tsx@4.23.13)(typescript@6.0.3)
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: 4.1.11
+        version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@22.20.1)(@vitest/coverage-v8@4.1.11)(happy-dom@20.11.6)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@8.2.2(@types/node@22.20.1)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.0))
 
   python/sdk-runtime:
     dependencies:

@@ -712,6 +712,10 @@
         requireSecurityEntryAcknowledgement: true
         securityEntryPreset: security
 
+    # SuperDSH curated presets (research, review, chat).
+    - id: superdsh-presets
+      name: superdsh-presets
+
     # Optional session_send_message tool; it activates targets through the
     # Session controller above and lets an Agent message any ordinary Session.
     - id: tool-session-control
