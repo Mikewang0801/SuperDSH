@@ -322,13 +322,20 @@ export function apply(ctx) {
         throw new Error(`desktop runtime: historical preset ${id} must be available for existing Sessions and hidden from new ones`)
       }
     }
-    const modeReport = assessPrimaryModes(selectable)
-    console.log('desktop runtime: selectable mode comparison', JSON.stringify(modeReport))
+    const SUPERDSH_EXTRA_MODES = ['research', 'review', 'chat'] as const
+    const coreSelectable = selectable.filter(mode => !SUPERDSH_EXTRA_MODES.some(id => id === mode.id))
+    const superdshSelectable = selectable.filter(mode => SUPERDSH_EXTRA_MODES.some(id => id === mode.id))
+    const modeReport = assessPrimaryModes(coreSelectable)
+    console.log('desktop runtime: selectable mode comparison', JSON.stringify({
+      ...modeReport,
+      superdshVisible: superdshSelectable.map(mode => mode.id),
+    }))
     const defaults = selectable.filter(mode => mode.isDefault)
+    const missingSuperdsh = SUPERDSH_EXTRA_MODES.filter(id => !superdshSelectable.some(mode => mode.id === id && mode.broken === undefined))
     if (defaults.length !== 1 || defaults[0]?.id !== 'standard' || !modeReport.visible.includes('writing')
-      || modeReport.unexpected.length || modeReport.unavailable.length) {
+      || modeReport.unexpected.length || modeReport.unavailable.length || missingSuperdsh.length) {
       const reasons = selectable.filter(mode => mode.broken !== undefined).map(mode => ({ id: mode.id, broken: mode.broken }))
-      throw new Error(`desktop runtime: unexpected or unavailable selectable mode, or incorrect default: ${JSON.stringify({ modeReport, reasons })}`)
+      throw new Error(`desktop runtime: unexpected or unavailable selectable mode, or incorrect default: ${JSON.stringify({ modeReport, missingSuperdsh, reasons })}`)
     }
     if (!modeReport.matches) throw new Error(`desktop runtime: incomplete DSHU product roster: ${JSON.stringify(modeReport)}`)
     const distribution = await fetch(new URL('/desktop-smoke-distribution', ready.url), { headers: { cookie }, signal: AbortSignal.timeout(30000) })
