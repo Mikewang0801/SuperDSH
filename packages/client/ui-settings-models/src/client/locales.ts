@@ -177,6 +177,12 @@ export const en = {
   onboardingSave: 'Save and continue',
   onboardingSaving: 'Saving…',
   keyRequired: 'Enter an API key to continue.',
+  customTemplates: 'Quick templates',
+  customTemplatesHint: 'Pick a template to prefill endpoint and protocol, then fetch available models or adjust fields.',
+  catalogPopular: 'Popular providers',
+  catalogFilterPlaceholder: 'Filter providers (e.g. OpenAI, Claude, Kimi, GLM)',
+  catalogFilterEmpty: 'No matching providers.',
+  catalogFilterClear: 'Clear filter',
 }
 
 /** The settings.models namespace key union. */
@@ -359,6 +365,12 @@ export const zh: { [Key in keyof typeof en]: string } = {
   onboardingSave: '保存并继续',
   onboardingSaving: '保存中…',
   keyRequired: '请输入 API 密钥后继续。',
+  customTemplates: '常用模板',
+  customTemplatesHint: '选择模板可自动填充地址与协议，随后可点击「获取可用模型」拉取列表或按需修改。',
+  catalogPopular: '常用提供商',
+  catalogFilterPlaceholder: '筛选提供商（如 OpenAI、Claude、Kimi、智谱）',
+  catalogFilterEmpty: '没有匹配的提供商。',
+  catalogFilterClear: '清除筛选',
 }
 
 /** Japanese copy, checked against the English keys. */
@@ -538,6 +550,12 @@ export const ja = {
   'onboardingSave': '保存して続ける',
   'onboardingSaving': '保存中…',
   'keyRequired': '続けるにはAPIキーを入力してください。',
+  'customTemplates': 'クイックテンプレート',
+  'customTemplatesHint': 'テンプレートを選ぶとエンドポイントとプロトコルが自動入力されます。利用可能なモデルを取得するか必要に応じて調整してください。',
+  'catalogPopular': 'よく使うプロバイダー',
+  'catalogFilterPlaceholder': 'プロバイダーを絞り込み (例: OpenAI, Claude, Kimi, GLM)',
+  'catalogFilterEmpty': '一致するプロバイダーがありません。',
+  'catalogFilterClear': '絞り込みを解除',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -717,6 +735,12 @@ export const es = {
   onboardingSave: 'Guardar y continuar',
   onboardingSaving: 'Guardando…',
   keyRequired: 'Ingrese una clave API para continuar.',
+  customTemplates: 'Plantillas rápidas',
+  customTemplatesHint: 'Elija una plantilla para rellenar la URL y el protocolo, luego obtenga los modelos o ajuste los campos.',
+  catalogPopular: 'Proveedores populares',
+  catalogFilterPlaceholder: 'Filtrar proveedores (ej. OpenAI, Claude, Kimi, GLM)',
+  catalogFilterEmpty: 'No hay proveedores coincidentes.',
+  catalogFilterClear: 'Limpiar filtro',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -896,6 +920,12 @@ export const fr = {
   onboardingSave: 'Enregistrer et continuer',
   onboardingSaving: 'Sauvegarde…',
   keyRequired: 'Entrez une clé API pour continuer.',
+  customTemplates: 'Modèles rapides',
+  customTemplatesHint: 'Choisissez un modèle pour préremplir le point de terminaison et le protocole, puis récupérez les modèles ou ajustez les champs.',
+  catalogPopular: 'Fournisseurs populaires',
+  catalogFilterPlaceholder: 'Filtrer les fournisseurs (ex. OpenAI, Claude, Kimi, GLM)',
+  catalogFilterEmpty: 'Aucun fournisseur correspondant.',
+  catalogFilterClear: 'Effacer le filtre',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -1075,6 +1105,12 @@ export const de = {
   onboardingSave: 'Speichern und fortfahren',
   onboardingSaving: 'Speichern…',
   keyRequired: 'Geben Sie einen API-Schlüssel ein, um fortzufahren.',
+  customTemplates: 'Schnellvorlagen',
+  customTemplatesHint: 'Wählen Sie eine Vorlage, um Endpunkt und Protokoll vorab auszufüllen, und rufen Sie dann Modelle ab oder passen Sie die Felder an.',
+  catalogPopular: 'Beliebte Anbieter',
+  catalogFilterPlaceholder: 'Anbieter filtern (z. B. OpenAI, Claude, Kimi, GLM)',
+  catalogFilterEmpty: 'Keine passenden Anbieter.',
+  catalogFilterClear: 'Filter zurücksetzen',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -1254,6 +1290,12 @@ export const ru = {
   onboardingSave: 'Сохранить и продолжить',
   onboardingSaving: 'Сохранение…',
   keyRequired: 'Введите ключ API, чтобы продолжить.',
+  customTemplates: 'Быстрые шаблоны',
+  customTemplatesHint: 'Выберите шаблон для автозаполнения адреса и протокола, затем получите список моделей или измените поля.',
+  catalogPopular: 'Популярные провайдеры',
+  catalogFilterPlaceholder: 'Фильтр провайдеров (напр. OpenAI, Claude, Kimi, GLM)',
+  catalogFilterEmpty: 'Подходящих провайдеров не найдено.',
+  catalogFilterClear: 'Сбросить фильтр',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -1433,4 +1475,10 @@ export const pt = {
   onboardingSave: 'Salvar e continuar',
   onboardingSaving: 'Salvando…',
   keyRequired: 'Insira uma chave de API para continuar.',
+  customTemplates: 'Modelos rápidos',
+  customTemplatesHint: 'Escolha um modelo para preencher o endpoint e o protocolo, depois busque os modelos ou ajuste os campos.',
+  catalogPopular: 'Provedores populares',
+  catalogFilterPlaceholder: 'Filtrar provedores (ex. OpenAI, Claude, Kimi, GLM)',
+  catalogFilterEmpty: 'Nenhum provedor correspondente.',
+  catalogFilterClear: 'Limpar filtro',
 } satisfies Record<keyof typeof en, string>

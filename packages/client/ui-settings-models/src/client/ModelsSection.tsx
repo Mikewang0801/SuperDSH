@@ -31,6 +31,7 @@ import type { LlmNativeAuth, SettingsNamespaceView } from '@deepseek-ai/dsh-api-
 // Type-only: pulls this package's SlotMap merge (the two Models child slots).
 import type {} from './slot-contract.ts'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
+import { POPULAR_CATALOG_PROVIDERS, matchesCatalogProvider } from './provider-presets.ts'
 import { deriveKeyRef, PI_AI_ADAPTER_NS, PI_AI_PROFILE_PATH, protocolChoices, providerUsable, reasoningLevelChoices } from './store.ts'
 import type { ModelsSettingsStore, ProviderRow } from './store.ts'
 import type { ModelsOperations } from './operations.ts'
@@ -275,6 +276,7 @@ function Loaded({ injected, renderSlot, close }: {
   const [editing, setEditing] = useState<EditorTarget | undefined>(undefined)
   const [addOpen, setAddOpen] = useState(false)
   const [addMode, setAddMode] = useState<AddMode>('catalog')
+  const [catalogFilter, setCatalogFilter] = useState('')
   /** The modes shown since the add card opened; each keeps its panel mounted. */
   const [visited, setVisited] = useState<ReadonlySet<AddMode>>(() => new Set())
   /** Whether each add panel has a write or an interrogation in flight. */
@@ -305,6 +307,7 @@ function Loaded({ injected, renderSlot, close }: {
   const closeAdd = (): void => {
     setEditing(undefined)
     setAddOpen(false)
+    setCatalogFilter('')
     setCatalogBusy(false)
     setCustomBusy(false)
   }
@@ -645,56 +648,135 @@ function Loaded({ injected, renderSlot, close }: {
                 </p>
               </div>
               {mounted('catalog') && draft !== undefined
-                ? (
-                  <div
-                    id={`${addId}-catalog-panel`}
-                    {...bothOffered ? { role: 'tabpanel', 'aria-labelledby': `${addId}-catalog` } : {}}
-                    hidden={mode !== 'catalog'}
-                    className={styles['addPanel']}
-                  >
-                    <div className={styles['field']}>
-                      <span className={styles['fieldLabel']}>{t('provider')}</span>
-                      <Select
-                        className={styles['input']}
-                        value={draft.target.provider}
-                        label={t('provider')}
-                        disabled={catalogBusy}
-                        onChange={(value) => {
-                          const picked = addable.find(candidate => candidate.row.entry.provider === value)
-                          /* v8 ignore next -- the select only lists addable rows */
-                          if (picked === undefined) return
-                          setEditing(targetOf(picked.row))
-                        }}
-                        options={addable.map(({ row }) => ({ value: row.entry.provider, label: row.entry.displayName }))}
+                ? (() => {
+                  const showCatalogDiscovery = addable.length > 6
+                  const popularPicks = showCatalogDiscovery
+                    ? POPULAR_CATALOG_PROVIDERS.filter(item => addable.some(c => c.row.entry.provider === item.provider))
+                    : []
+                  const filteredAddable = showCatalogDiscovery
+                    ? addable.filter(({ row }) => matchesCatalogProvider(row.entry.provider, row.entry.displayName, catalogFilter))
+                    : addable
+                  const selectOptions = (filteredAddable.length > 0 ? filteredAddable : addable)
+                    .map(({ row }) => ({ value: row.entry.provider, label: row.entry.displayName }))
+                  return (
+                    <div
+                      id={`${addId}-catalog-panel`}
+                      {...bothOffered ? { role: 'tabpanel', 'aria-labelledby': `${addId}-catalog` } : {}}
+                      hidden={mode !== 'catalog'}
+                      className={styles['addPanel']}
+                    >
+                      {showCatalogDiscovery && popularPicks.length > 0
+                        ? (
+                          <div className={styles['field']}>
+                            <span className={styles['fieldLabel']}>{t('catalogPopular')}</span>
+                            <div className={styles['presetStrip']}>
+                              {popularPicks.map((item) => {
+                                const active = draft.target.provider === item.provider
+                                return (
+                                  <button
+                                    key={item.provider}
+                                    type="button"
+                                    className={`${styles['presetChip']} ${active ? styles['presetChipActive'] : ''}`}
+                                    aria-pressed={active}
+                                    disabled={catalogBusy}
+                                    onClick={() => {
+                                      const picked = addable.find(c => c.row.entry.provider === item.provider)
+                                      if (picked === undefined) return
+                                      setCatalogFilter('')
+                                      setEditing(targetOf(picked.row))
+                                    }}
+                                  >
+                                    {item.label}
+                                  </button>
+                                )
+                              })}
+                            </div>
+                          </div>
+                        )
+                        : null}
+                      {showCatalogDiscovery
+                        ? (
+                          <div className={styles['field']}>
+                            <input
+                              type="text"
+                              className={styles['input']}
+                              value={catalogFilter}
+                              placeholder={t('catalogFilterPlaceholder')}
+                              aria-label={t('catalogFilterPlaceholder')}
+                              disabled={catalogBusy}
+                              onChange={(event) => {
+                                const next = event.target.value
+                                setCatalogFilter(next)
+                                const nextMatches = addable.filter(({ row }) =>
+                                  matchesCatalogProvider(row.entry.provider, row.entry.displayName, next))
+                                const firstMatch = nextMatches[0]
+                                if (firstMatch !== undefined
+                                  && !nextMatches.some(c => c.row.entry.provider === draft.target.provider)) {
+                                  setEditing(targetOf(firstMatch.row))
+                                }
+                              }}
+                            />
+                            {filteredAddable.length === 0
+                              ? (
+                                <p className={styles['advancedHint']}>
+                                  {t('catalogFilterEmpty')}{' '}
+                                  <button
+                                    type="button"
+                                    className={styles['textAction']}
+                                    onClick={() => { setCatalogFilter('') }}
+                                  >
+                                    {t('catalogFilterClear')}
+                                  </button>
+                                </p>
+                              )
+                              : null}
+                          </div>
+                        )
+                        : null}
+                      <div className={styles['field']}>
+                        <span className={styles['fieldLabel']}>{t('provider')}</span>
+                        <Select
+                          className={styles['input']}
+                          value={draft.target.provider}
+                          label={t('provider')}
+                          disabled={catalogBusy}
+                          onChange={(value) => {
+                            const picked = addable.find(candidate => candidate.row.entry.provider === value)
+                            /* v8 ignore next -- the select only lists addable rows */
+                            if (picked === undefined) return
+                            setEditing(targetOf(picked.row))
+                          }}
+                          options={selectOptions}
+                        />
+                      </div>
+                      {addRow === undefined
+                        ? null
+                        : renderSlot(
+                          'settings.models.provider-card',
+                          { provider: addRow.entry, configured: addRow.configured, keyConfigured: keyConfiguredOf(addRow) },
+                          { entryKey: addRow.adapterNs },
+                        )}
+                      <ProviderEditor
+                        key={draft.target.provider}
+                        provider={draft.target.provider}
+                        displayName={draft.target.displayName}
+                        hideTitle
+                        namespace={draft.namespace}
+                        schema={schema}
+                        settingsPath={draft.target.settingsPath}
+                        operations={operations}
+                        {...draft.target.defaultBaseURL === undefined ? {} : { defaultBaseURL: draft.target.defaultBaseURL }}
+                        {...draft.target.baseURLEnv === undefined ? {} : { baseURLEnv: draft.target.baseURLEnv }}
+                        {...draft.target.nativeAuth === undefined ? {} : { nativeAuth: draft.target.nativeAuth }}
+                        {...addRow?.credentialChecks === undefined ? {} : { credentialChecks: addRow.credentialChecks }}
+                        t={t}
+                        readOnly={!state.writable}
+                        onClose={(changed) => { closeEditor(changed, draft.target) }}
+                        onBusyChange={setCatalogBusy}
                       />
                     </div>
-                    {addRow === undefined
-                      ? null
-                      : renderSlot(
-                        'settings.models.provider-card',
-                        { provider: addRow.entry, configured: addRow.configured, keyConfigured: keyConfiguredOf(addRow) },
-                        { entryKey: addRow.adapterNs },
-                      )}
-                    <ProviderEditor
-                      key={draft.target.provider}
-                      provider={draft.target.provider}
-                      displayName={draft.target.displayName}
-                      hideTitle
-                      namespace={draft.namespace}
-                      schema={schema}
-                      settingsPath={draft.target.settingsPath}
-                      operations={operations}
-                      {...draft.target.defaultBaseURL === undefined ? {} : { defaultBaseURL: draft.target.defaultBaseURL }}
-                      {...draft.target.baseURLEnv === undefined ? {} : { baseURLEnv: draft.target.baseURLEnv }}
-                      {...draft.target.nativeAuth === undefined ? {} : { nativeAuth: draft.target.nativeAuth }}
-                      {...addRow?.credentialChecks === undefined ? {} : { credentialChecks: addRow.credentialChecks }}
-                      t={t}
-                      readOnly={!state.writable}
-                      onClose={(changed) => { closeEditor(changed, draft.target) }}
-                      onBusyChange={setCatalogBusy}
-                    />
-                  </div>
-                )
+                  )
+                })()
                 : null}
               {mounted('custom') && piAi !== undefined
                 ? (
@@ -737,6 +819,7 @@ function Loaded({ injected, renderSlot, close }: {
                     const first = addable[0]
                     const initial: AddMode = catalogEnabled ? 'catalog' : 'custom'
                     setSavedTarget(undefined)
+                    setCatalogFilter('')
                     setEditing(first === undefined ? undefined : targetOf(first.row))
                     setAddMode(initial)
                     setVisited(new Set([initial]))

@@ -40,6 +40,7 @@ import { deriveKeyRef } from './store.ts'
 import { useInvalidFocus } from './useInvalidFocus.ts'
 import { protocolLabel } from './protocol-label.ts'
 import { protocolNeedsKey, protocolReasoningLevels } from './protocol-rules.ts'
+import { CUSTOM_API_TEMPLATES, uniqueRouteId, type CustomApiTemplate } from './provider-presets.ts'
 import type { ModelsOperations } from './operations.ts'
 import type { en, ModelsKey } from './locales.ts'
 import styles from './ModelsSection.module.css'
@@ -212,6 +213,19 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
     return undefined
   }
 
+  const availableTemplates = CUSTOM_API_TEMPLATES.filter(item => protocols.includes(item.api))
+
+  const applyTemplate = (template: CustomApiTemplate): void => {
+    setRoute(uniqueRouteId(template.route, taken))
+    setDisplayName(template.displayName)
+    setProtocol(template.api)
+    setBaseURL(template.baseURL)
+    if (template.placeholderKey !== undefined && keyDraft.trim().length === 0) {
+      setKeyDraft(template.placeholderKey)
+    }
+    setFailure(undefined)
+  }
+
   const create = async (): Promise<void> => {
     setBusy(true)
     setFailure(undefined)
@@ -229,6 +243,27 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
 
   return (
     <div ref={card} className={styles['editor']}>
+      {availableTemplates.length > 0
+        ? (
+          <div className={styles['field']}>
+            <span className={styles['fieldLabel']}>{t('customTemplates')}</span>
+            <div className={styles['presetStrip']}>
+              {availableTemplates.map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={styles['presetChip']}
+                  disabled={profileDisabled}
+                  onClick={() => { applyTemplate(item) }}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <p className={styles['advancedHint']}>{t('customTemplatesHint')}</p>
+          </div>
+        )
+        : null}
       {/* The two names of the route sit side by side, as do the protocol and
           the endpoint whose example it decides; a narrow card stacks each pair. */}
       <div className={styles['fieldPair']}>
