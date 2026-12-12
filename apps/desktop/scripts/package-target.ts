@@ -373,7 +373,11 @@ async function main(): Promise<void> {
   if (invocation.skipNotarization) {
     process.stdout.write('desktop package: skipping notarization and stapling; internal debugging only, not qualified for distribution or update publishing\n')
   }
-  const environment = (target.platform === 'darwin' || target.platform === 'linux') && invocation.unsigned
+  const environment = (
+    target.platform === 'darwin'
+    || target.platform === 'linux'
+    || (target.platform === 'win32' && process.env.DSH_PACKAGING_PRESET === undefined && !existsSync(join(APP_ROOT, '.env.windows')))
+  ) && invocation.unsigned
     ? localUnsignedPackageEnvironment()
     : loadDesktopPackageEnvironment(target.platform, process.env, APP_ROOT, {
       unsigned: invocation.unsigned, prepareOnly: invocation.prepareOnly,
