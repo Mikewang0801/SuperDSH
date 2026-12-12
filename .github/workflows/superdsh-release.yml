@@ -1,0 +1,291 @@
+name: SuperDSH Multi-Platform Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version tag (defaults to YYYY.MM.DD.0 or current package version)'
+        type: string
+        default: ''
+        required: false
+      draft:
+        description: 'Publish release as draft'
+        type: boolean
+        default: false
+        required: true
+      prerelease:
+        description: 'Mark release as prerelease'
+        type: boolean
+        default: false
+        required: true
+      include_macos_intel:
+        description: 'Also build macOS Intel (x64) package'
+        type: boolean
+        default: false
+        required: true
+
+concurrency:
+  group: superdsh-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  SUPERDSH_RELEASE_REPO: ${{ github.repository }}
+  DSH_DESKTOP_UNSIGNED: '1'
+  DSH_TELEMETRY_DISABLED: '1'
+
+jobs:
+  prepare-meta:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        shell: bash
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            VER="${TAG#v}"
+          elif [[ -n "${{ inputs.version }}" ]]; then
+            RAW="${{ inputs.version }}"
+            VER="${RAW#v}"
+            TAG="v${VER}"
+          else
+            VER="$(node -e "console.log(JSON.parse(require('fs').readFileSync('product.json','utf8')).version)")"
+            TAG="v${VER}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+
+  package-plugins-bundle:
+    needs: prepare-meta
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build:plugins
+      - run: pnpm run verify:superdsh-pack
+      - run: node scripts/superdsh-package.mjs --portable-web
+      - name: Stage portable plugin archive
+        shell: bash
+        run: |
+          mkdir -p release-stage
+          cp dist/SuperDSH-plugins-bundle.tar.gz "release-stage/SuperDSH-${{ needs.prepare-meta.outputs.tag }}-plugins-bundle.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: superdsh-plugins-bundle
+          path: release-stage/*
+
+  package-windows-x64:
+    needs: prepare-meta
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build:plugins
+      - name: Build Windows x64 installer
+        run: pnpm --filter @deepseek-ai/dsh-desktop run package:win:x64:unsigned
+      - name: Build Windows x64 unpacked directory
+        run: pnpm --filter @deepseek-ai/dsh-desktop run package:win:x64:dir
+      - name: Stage Windows x64 installer and portable zip
+        shell: pwsh
+        run: |
+          $tag = "${{ needs.prepare-meta.outputs.tag }}"
+          New-Item -ItemType Directory -Force -Path release-stage | Out-Null
+          $root = "apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts"
+          $exe = Get-ChildItem -Path $root -Recurse -Filter "*.exe" | Where-Object { $_.Name -notmatch "__uninstaller" } | Select-Object -First 1
+          if ($null -eq $exe) { throw "No Windows setup .exe found under $root" }
+          Copy-Item $exe.FullName -Destination "release-stage/SuperDSH-$tag-win-x64-setup.exe"
+          $unpacked = Get-ChildItem -Path $root -Recurse -Directory -Filter "win-unpacked" | Select-Object -First 1
+          if ($null -ne $unpacked) {
+            Compress-Archive -Path "$($unpacked.FullName)/*" -DestinationPath "release-stage/SuperDSH-$tag-win-x64-portable.zip" -CompressionLevel Optimal
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: superdsh-win-x64
+          path: release-stage/*
+
+  package-linux:
+    needs: prepare-meta
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm fakeroot build-essential
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build:plugins
+      - name: Build Linux ${{ matrix.arch }} packages
+        run: pnpm --filter @deepseek-ai/dsh-desktop run package:linux:${{ matrix.arch }}:unsigned
+      - name: Stage Linux ${{ matrix.arch }} installers
+        shell: bash
+        run: |
+          TAG="${{ needs.prepare-meta.outputs.tag }}"
+          ARCH="${{ matrix.arch }}"
+          ROOT="apps/desktop/.desktop-build/targets/linux-${ARCH}/unsigned-artifacts"
+          mkdir -p release-stage
+          for ext in deb rpm tar.gz; do
+            FILE="$(find "$ROOT" -type f -name "*.${ext}" | head -n 1 || true)"
+            if [[ -n "$FILE" ]]; then
+              cp "$FILE" "release-stage/SuperDSH-${TAG}-linux-${ARCH}.${ext}"
+            fi
+          done
+          ls -la release-stage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: superdsh-linux-${{ matrix.arch }}
+          path: release-stage/*
+
+  package-macos-arm64:
+    needs: prepare-meta
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build:plugins
+      - name: Build macOS arm64 packages
+        run: pnpm --filter @deepseek-ai/dsh-desktop run package:mac:arm64:unsigned
+      - name: Stage macOS arm64 installers
+        shell: bash
+        run: |
+          TAG="${{ needs.prepare-meta.outputs.tag }}"
+          ROOT="apps/desktop/.desktop-build/targets/mac-arm64/unsigned-artifacts"
+          mkdir -p release-stage
+          for ext in dmg zip; do
+            FILE="$(find "$ROOT" -maxdepth 3 -type f -name "*.${ext}" | head -n 1 || true)"
+            if [[ -n "$FILE" ]]; then
+              cp "$FILE" "release-stage/SuperDSH-${TAG}-mac-arm64.${ext}"
+            fi
+          done
+          ls -la release-stage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: superdsh-mac-arm64
+          path: release-stage/*
+
+  package-macos-x64:
+    needs: prepare-meta
+    if: inputs.include_macos_intel == true || startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build:plugins
+      - name: Build macOS x64 packages
+        run: pnpm --filter @deepseek-ai/dsh-desktop run package:mac:x64:unsigned
+      - name: Stage macOS x64 installers
+        shell: bash
+        run: |
+          TAG="${{ needs.prepare-meta.outputs.tag }}"
+          ROOT="apps/desktop/.desktop-build/targets/mac-x64/unsigned-artifacts"
+          mkdir -p release-stage
+          for ext in dmg zip; do
+            FILE="$(find "$ROOT" -maxdepth 3 -type f -name "*.${ext}" | head -n 1 || true)"
+            if [[ -n "$FILE" ]]; then
+              cp "$FILE" "release-stage/SuperDSH-${TAG}-mac-x64.${ext}"
+            fi
+          done
+          ls -la release-stage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: superdsh-mac-x64
+          path: release-stage/*
+
+  publish-release:
+    needs:
+      - prepare-meta
+      - package-plugins-bundle
+      - package-windows-x64
+      - package-linux
+      - package-macos-arm64
+      - package-macos-x64
+    if: always() && (needs.package-plugins-bundle.result == 'success' || needs.package-windows-x64.result == 'success' || needs.package-linux.result == 'success' || needs.package-macos-arm64.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: collected-artifacts
+          merge-multiple: true
+      - name: Generate SHA256SUMS and Release Notes
+        shell: bash
+        run: |
+          TAG="${{ needs.prepare-meta.outputs.tag }}"
+          cd collected-artifacts
+          sha256sum * > SHA256SUMS.txt
+          cat <<EOF > RELEASE_NOTES.md
+          # SuperDSH ${TAG}
+
+          Modular personal AI agent workbench built atop DeepSeek Harness Uncensored.
+
+          ## Artifacts
+
+          | File | SHA-256 |
+          | --- | --- |
+          EOF
+          while read -r sum file; do
+            echo "| \`${file}\` | \`${sum}\` |" >> RELEASE_NOTES.md
+          done < SHA256SUMS.txt
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare-meta.outputs.tag }}
+          DRAFT: ${{ inputs.draft == true && 'true' || 'false' }}
+          PRERELEASE: ${{ inputs.prerelease == true && 'true' || 'false' }}
+        run: |
+          FLAGS=()
+          if [[ "$DRAFT" == "true" ]]; then FLAGS+=(--draft); fi
+          if [[ "$PRERELEASE" == "true" ]]; then FLAGS+=(--prerelease); fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" collected-artifacts/* --clobber
+            gh release edit "$TAG" --notes-file collected-artifacts/RELEASE_NOTES.md
+          else
+            gh release create "$TAG" collected-artifacts/* \
+              --title "SuperDSH ${TAG}" \
+              --notes-file collected-artifacts/RELEASE_NOTES.md \
+              --target "$GITHUB_SHA" \
+              "${FLAGS[@]}"
+          fi
