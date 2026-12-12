@@ -871,23 +871,32 @@
   flex-direction: column;
 }
 
-.settingsArea,
-.footerActions {
+.settingsArea {
   flex: none;
   min-width: 0;
   width: 100%;
 }
 
 .footerActions {
+  flex: none;
+  min-width: 0;
+  width: 100%;
   display: flex;
+  flex-direction: column;
 }
 
 .collapsed .footArea {
   align-items: center;
 }
 
-.collapsed .settingsArea,
+.collapsed .settingsArea {
+  display: flex;
+  justify-content: center;
+  width: auto;
+}
+
 .collapsed .footerActions {
+  align-items: center;
   display: flex;
   justify-content: center;
   width: auto;

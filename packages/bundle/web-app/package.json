@@ -62,6 +62,7 @@
     }
   },
   "dependencies": {
+    "@agents-anywhere/dsh-bridge-next": "workspace:*",
     "@deepseek-ai/dsh-agent-instructions": "workspace:*",
     "@deepseek-ai/dsh-agent-preset": "workspace:*",
     "@deepseek-ai/dsh-agent-preset-registry": "workspace:*",

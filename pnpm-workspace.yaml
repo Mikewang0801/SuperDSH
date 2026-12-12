@@ -76,6 +76,8 @@ allowBuilds:
   # The Tencent Meeting plugin's CLI ships executable binaries; its install script only
   # restores their mode and runs `tmeet auth logout`, so repository installs skip it.
   '@tencentcloud/tmeet@1.0.18': false
+  # Agents-Anywhere bridge bundles uv via @dataiku/uv; its postinstall links/prepares the platform uv binary.
+  '@dataiku/uv': true
 
 minimumReleaseAgeExclude:
   # Native Codex and Claude tests qualify this exact release with its local patches.

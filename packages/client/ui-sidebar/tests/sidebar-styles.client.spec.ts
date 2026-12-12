@@ -55,6 +55,11 @@ function reducedMotion(): string {
 }
 
 describe('SidebarRoot.module.css', () => {
+  it('stacks footer actions and centers them in the collapsed rail', () => {
+    expect(declarations('.footerActions')?.get('flex-direction')).toBe('column')
+    expect(declarations('.collapsed .footerActions')?.get('align-items')).toBe('center')
+  })
+
   it('uses a compact expanded navigation gap without shrinking the collapsed rail spacing', () => {
     expect(declarations('.panelList')?.get('gap')).toBe('2px')
     expect(declarations('.collapsed .panelList')?.get('gap')).toBe('12px')

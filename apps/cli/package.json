@@ -29,6 +29,7 @@
   },
   "license": "MIT",
   "dependencies": {
+    "@agents-anywhere/dsh-bridge-next": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/cordis-plugin-include": "workspace:~",
     "@deepseek-ai/cordis-plugin-loader": "workspace:~",
