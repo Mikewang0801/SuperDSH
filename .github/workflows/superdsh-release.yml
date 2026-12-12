@@ -96,6 +96,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - uses: actions/setup-python@v5
+        id: setup-python
+        with:
+          python-version: '3.12'
+      - name: Export PYTHON for node-gyp
+        shell: pwsh
+        run: echo "PYTHON=${{ steps.setup-python.outputs.python-path }}" >> $env:GITHUB_ENV
       - run: pnpm install --frozen-lockfile
       - name: Build Windows x64 installer
         run: pnpm --filter @deepseek-ai/dsh-desktop run package:win:x64:unsigned

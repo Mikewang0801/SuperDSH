@@ -119,6 +119,32 @@ function checkKoffi() {
 
 /** Encode and decode a pixel through the packaged libvips binary. */
 async function checkSharp() {
+  if (process.platform === 'linux' && process.versions.electron) {
+    const hostNode = join(resourcesRuntime, 'primary-runtime', 'dependencies', 'node', 'bin', 'node')
+    const hostRoot = basename(dirname(root)) === 'app.asar'
+      ? join(dirname(dirname(root)), 'app.asar.unpacked', basename(root))
+      : root
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'ELECTRON_RUN_AS_NODE'))
+    execFileSync(hostNode, [
+      '-e',
+      [
+        "const assert = require('node:assert/strict');",
+        "const { createRequire } = require('node:module');",
+        "const sharp = createRequire(process.argv[1])('sharp');",
+        'const pixel = Buffer.from([17, 103, 231]);',
+        '(async () => {',
+        '  const png = await sharp(pixel, { raw: { width: 1, height: 1, channels: 3 } }).png().toBuffer();',
+        '  const decoded = await sharp(png).raw().toBuffer({ resolveWithObject: true });',
+        '  assert.equal(decoded.info.width, 1);',
+        '  assert.equal(decoded.info.height, 1);',
+        '  assert.equal(decoded.info.channels, 3);',
+        '  assert.deepEqual(decoded.data, pixel);',
+        '})().catch(error => { console.error(error); process.exit(1); });',
+      ].join('\n'),
+      join(hostRoot, 'package.json'),
+    ], { timeout: 45_000, stdio: 'inherit', env })
+    return
+  }
   const sharp = requireRuntime('sharp')
   const pixel = Buffer.from([17, 103, 231])
   const png = await sharp(pixel, { raw: { width: 1, height: 1, channels: 3 } }).png().toBuffer()
