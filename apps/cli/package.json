@@ -123,6 +123,7 @@
     "@deepseek-ai/dsh-workflow-ptc": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "commander": "^15.0.0",
+    "dsh-community-market": "workspace:*",
     "js-yaml": "^4.3.2",
     "node-addon-require-builtin": "^0.1.10",
     "semver": "^7.8.5",

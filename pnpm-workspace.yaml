@@ -8,6 +8,8 @@ packages:
   - native/system/packages/*
   # Product assemblies over the package tier; apps/cli owns the `dsh` bin.
   - apps/*
+  # SuperDSH: vendored third-party plugins (see each plugin's UPSTREAM.md).
+  - plugins/*
   # Private package owning repository-level benchmark dependencies.
   - benchmarks
   # Deploy root of the single-exe build: a pure dependency manifest whose
