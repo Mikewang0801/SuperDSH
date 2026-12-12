@@ -1,4 +1,5 @@
 /** Short Windows paths for native DLL loading during packaged-runtime verification. */
+import { realpathSync } from 'node:fs'
 import { cp, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -12,7 +13,7 @@ import { dirname, join, resolve } from 'node:path'
  * @returns The verification result, after removing the private temporary copy.
  */
 export async function withPackagedSmokePath<T>(application: string, verify: (path: string) => Promise<T>): Promise<T> {
-  const temporary = resolve(tmpdir())
+  const temporary = realpathSync.native(resolve(tmpdir()))
   const parent = await mkdtemp(join(temporary, 'dsh-smoke-'))
   if (dirname(parent) !== temporary) throw new Error('Packaged smoke directory is outside the temporary root')
   const alias = join(parent, 'app')
