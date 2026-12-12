@@ -570,6 +570,9 @@
       "@deepseek-ai/dsh-tencent-docs": ["./packages/connector/tencent-docs/src"],
       "@deepseek-ai/dsh-tencent-meeting": ["./packages/connector/tencent-meeting/src"],
       "@deepseek-ai/dsh-wecom": ["./packages/connector/wecom/src"],
+      "dsh-community-market/client": ["./plugins/dsh-community-market/src/client/index.ts"],
+      "@agents-anywhere/dsh-bridge-next/client": ["./plugins/agents-anywhere-bridge/src/client/index.tsx"],
+      "superdsh-brand/client": ["./plugins/superdsh-brand/src/client/index.tsx"],
       // BEGIN generated package aliases — pnpm run gen-tsconfig-paths
       "@deepseek-ai/dsh-acp": ["./packages/acp/acp/src"],
       "@deepseek-ai/dsh-acp-app": ["./packages/bundle/acp-app/src"],

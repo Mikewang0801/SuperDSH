@@ -31,7 +31,7 @@ export const zh = {
   'collapse': '收起',
   'expand': '展开',
   'back': '返回',
-  'brand.localBuild': 'DeepSeek Harness Uncensored',
+  'brand.localBuild': 'SuperDSH',
   'workspace.defaultName': '默认工作区',
   'workspace.none': '不在工作区工作',
   'unknown': '未知',

@@ -244,7 +244,7 @@ describe('release families', () => {
   it('requires a current official client build only for dsh artifacts', () => {
     const dsh = releaseFamily('dsh')
     const vendor = releaseFamily('vendor')
-    const officialEnvironment = { DSH_CLIENT_BUILD_PROFILE: 'official', DSH_CLIENT_TITLE: 'DeepSeek Harness Uncensored',
+    const officialEnvironment = { DSH_CLIENT_BUILD_PROFILE: 'official', DSH_CLIENT_TITLE: 'SuperDSH',
       DSH_CLIENT_VERSION: '1.2.3', DSH_CLIENT_COMMIT_HASH: '0123456' }
     vi.stubEnv('DSH_CLIENT_COMMIT_HASH', officialEnvironment.DSH_CLIENT_COMMIT_HASH)
     const official = buildFixture(officialEnvironment)

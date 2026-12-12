@@ -1,6 +1,6 @@
 /** Build identity and this fork's GitHub release status. */
-import { useEffect, useRef, useState } from 'react'
-import { Button, FishLogo, IconCloseOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Button, IconCloseOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AccountMenuProps } from './AccountMenu.tsx'
 import { GitHubIcon } from './GitHubIcon.tsx'
 import { loadForkRelease, type ReleaseNotice, type ReleaseSeverity } from './release-status.ts'
@@ -11,6 +11,25 @@ const REPOSITORY = 'https://github.com/Water-Run/deepseek-harness-uncensored'
 const UPSTREAM_REPOSITORY = 'https://github.com/deepseek-ai/deepseek-harness'
 const PURGE_REPOSITORY = process.env.DSH_CLIENT_PURGE_REPO ?? 'https://github.com/kingcharleslzy-ai/dsh-purge'
 const releaseLabels = { major: 'aboutMajor', minor: 'aboutMinor', patch: 'aboutPatch' } as const satisfies Record<ReleaseSeverity, string>
+
+function SuperDshAboutLogo() {
+  const gradient = useId()
+  return (
+    <svg aria-hidden="true" width={56} height={56} viewBox="0 0 32 32">
+      <defs>
+        <linearGradient id={gradient} x1="0" y1="0" x2="1" y2="1">
+          <stop stopColor="#2563EB" />
+          <stop offset="0.54" stopColor="#4F46E5" />
+          <stop offset="1" stopColor="#06B6D4" />
+        </linearGradient>
+      </defs>
+      <rect x="2" y="2" width="28" height="28" rx="8" fill={`url(#${gradient})`} />
+      <rect x="2.5" y="2.5" width="27" height="27" rx="7.5" fill="none" stroke="white" strokeOpacity="0.22" />
+      <path fill="white" d="M20 7H12L7 16L18 18L16 21H10L8 25H19L25 15L14 13L15.5 11H18Z" />
+      <circle cx="23" cy="9" r="2.1" fill="#7DD3FC" />
+    </svg>
+  )
+}
 
 function recorded(value: string | undefined, unknown: string): string {
   return value === undefined || value === '' ? unknown : value
@@ -89,7 +108,7 @@ export function AboutDialog({ t, close, open = true }: { t: AccountMenuProps['t'
     </button>
     <div className={css.content}>
       <section className={css.identity} aria-label={t('aboutIdentity')}>
-        <div className={css.brandRow}><div className={css.logo}><FishLogo size={56} /></div>
+        <div className={css.brandRow}><div className={css.logo}><SuperDshAboutLogo /></div>
           <span className={css.edition}>{t('aboutEdition')}</span></div>
         <h2 className={css.product}>{t('productName')}</h2>
         <p className={css.slogan}>{t('aboutSlogan')}</p>

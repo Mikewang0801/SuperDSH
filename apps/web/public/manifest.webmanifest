@@ -1,6 +1,6 @@
 {
-  "name": "DeepSeek Harness Uncensored",
-  "short_name": "DSHU",
+  "name": "SuperDSH",
+  "short_name": "SuperDSH",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

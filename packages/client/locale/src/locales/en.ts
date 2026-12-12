@@ -33,7 +33,7 @@ export const en = {
   'collapse': 'Collapse',
   'expand': 'Expand',
   'back': 'Back',
-  'brand.localBuild': 'DeepSeek Harness Uncensored',
+  'brand.localBuild': 'SuperDSH',
   'workspace.defaultName': 'Default workspace',
   'workspace.none': 'Work without a workspace',
   'unknown': 'Unknown',

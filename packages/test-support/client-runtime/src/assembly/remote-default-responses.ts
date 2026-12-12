@@ -81,6 +81,8 @@ export const remoteDefaultResponses: RemoteTable = {
     'account/getNotifications': ok(null),
     'account/getNotificationContent': ok(null),
     'account/reportNotificationEvent': ok(true),
+    // agents-anywhere-bridge `reportSelection` publishes active session selection while mounted.
+    'agentsAnywhereOnboarding/selection': ok(null),
   },
   // Stream endpoints the roster opens later than boot; declared so a spec that forgets the script gets a stream miss.
   streams: [

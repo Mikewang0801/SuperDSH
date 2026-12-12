@@ -13,3 +13,5 @@ This plugin is vendored from the `dsh-community-market` directory of:
 - Removed `json-schema-to-typescript` (the generated files in `src/contracts/generated/` are committed).
 - Replaced yarn and `../scripts/run-parallel.mjs` scripts with sequential pnpm-compatible `build`, `typecheck` and `test` scripts. Removed `generate:types`, `verify:contracts`, `check` and `prepack`.
 - Updated `tests/contracts.spec.ts` peer version assertions from `'0.2.1-rc.3 || 0.2.3-alpha.4'` to `'workspace:*'` to match workspace linking.
+
+The launcher repeats its class selector to override shared button defaults without `!important`, matching the remote-control entry in both sidebar layouts.

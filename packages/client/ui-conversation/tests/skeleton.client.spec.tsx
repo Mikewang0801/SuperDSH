@@ -442,7 +442,7 @@ describe('Hero chrome', () => {
   it('shows the hero without an edition badge', () => {
     const renderSlot = vi.fn((_key: string, _owner: object, _opts?: RenderOpts) => null)
     const view = render(<HeroShell t={makeTranslate(en, commonEn)} renderSlot={renderSlot} />)
-    expect(view.getByText('Explore the Unknown, More Freely')).toBeTruthy()
+    expect(view.getByText('SuperDSH · Your Freer Local AI Workbench')).toBeTruthy()
     expect(view.queryByText('Preview')).toBeNull()
     expect(renderSlot).toHaveBeenCalledOnce()
     expect(renderSlot.mock.calls[0]?.[0]).toBe('conversation.hero.brand.mark')
@@ -619,7 +619,7 @@ describe('ConversationRoot resident composer', () => {
     expect(b.slotCalls).not.toContain('conversation.session.header.utilities')
     expect(b.headerFactory).not.toHaveBeenCalled()
     expect(b.slotCalls).not.toContain('conversation.session.header.actions')
-    expect(b.view.getByText('更自由的探索未至之境')).toBeTruthy()
+    expect(b.view.getByText('SuperDSH · 更自由的本地 AI 工作台')).toBeTruthy()
     expect(b.view.queryByText('预览版')).toBeNull()
     expect(b.view.queryByTestId('view-chat')).toBeNull()
     // The same machine-backed textarea is live in the hero, and the
@@ -653,7 +653,7 @@ describe('ConversationRoot resident composer', () => {
     expect(conversationPhase(failed, EMPTY_CONVERSATION_SNAPSHOT)).toBe('engaging')
     const b = mount(failed, undefined, undefined, { summaryBlank: true })
     expect(b.view.container.querySelector('[data-phase]')?.getAttribute('data-phase')).toBe('active')
-    expect(b.view.queryByText('更自由的探索未至之境')).toBeNull()
+    expect(b.view.queryByText('SuperDSH · 更自由的本地 AI 工作台')).toBeNull()
   })
 
   it('settling phase: a summary that does not prove the session blank hides the composer while it opens', () => {
@@ -685,7 +685,7 @@ describe('ConversationRoot resident composer', () => {
     // blank the column for the history round-trip.
     const root = b.view.container.querySelector('[data-phase]')
     expect(root?.getAttribute('data-phase')).toBe('hero')
-    expect(b.view.getByText('更自由的探索未至之境')).toBeTruthy()
+    expect(b.view.getByText('SuperDSH · 更自由的本地 AI 工作台')).toBeTruthy()
     expect(b.view.getByRole('textbox')).toBeTruthy()
   })
 
