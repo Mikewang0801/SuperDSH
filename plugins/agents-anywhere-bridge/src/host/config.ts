@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { agentsAnywhereHome } from './home.js'
 import { isAbsolute, join } from 'node:path'
@@ -60,10 +61,16 @@ export function legacyBridgeDirectory(
   return isAbsolute(home) ? join(home, 'agents-anywhere', 'bridge') : undefined
 }
 
+function defaultConnectorSourceDir(): string {
+  const direct = fileURLToPath(new URL('./bundled-connector', import.meta.url))
+  const unpacked = direct.replace(/([\\/])app\.asar([\\/])/u, '$1app.asar.unpacked$2')
+  return unpacked !== direct && existsSync(unpacked) ? unpacked : direct
+}
+
 export function resolveConfig(config: Config): ResolvedConfig {
   if (config.dshHome !== undefined && !isAbsolute(config.dshHome)) throw new Error('DSH_HOME 必须是绝对路径。')
   const root = stateRoot(config)
-  const connectorSourceDir = config.connectorSourceDir ?? fileURLToPath(new URL('./bundled-connector/', import.meta.url))
+  const connectorSourceDir = config.connectorSourceDir ?? defaultConnectorSourceDir()
   if (!isAbsolute(root) || !isAbsolute(connectorSourceDir)) throw new Error('数据目录和 Connector 源码目录必须是绝对路径。')
   return {
     ...(config.dshHome !== undefined ? { dshHome: config.dshHome } : {}),

@@ -21,10 +21,10 @@ export async function renderInstallerBrand(icon: Buffer, appearance: 'light' | '
 <rect width="100%" height="100%" fill="${background}"/>
 <image x="${sidebar ? 30 : 248}" y="${sidebar ? 38 : 0}" width="104" height="104" href="data:image/svg+xml;base64,${icon.toString('base64')}"/>
 <g text-anchor="middle" font-family="Segoe UI, Arial, sans-serif">
-<text x="${width / 2}" y="${sidebar ? 184 : 141}" font-size="30" font-weight="600" letter-spacing="3" fill="${ink}">DSHU</text>
+<text x="${width / 2}" y="${sidebar ? 184 : 141}" font-size="30" font-weight="600" letter-spacing="3" fill="${ink}">SuperDSH</text>
 ${sidebar
-  ? `<text x="82" y="219" font-size="14" fill="${secondary}">DeepSeek Harness</text><text x="82" y="243" font-size="17" font-weight="500" fill="${ink}">Uncensored</text>`
-  : `<text x="300" y="179" font-size="18" fill="${secondary}">DeepSeek Harness Uncensored</text>`}
+  ? `<text x="82" y="219" font-size="14" fill="${secondary}">SuperDSH</text><text x="82" y="243" font-size="17" font-weight="500" fill="${ink}">AI Workbench</text>`
+  : `<text x="300" y="179" font-size="18" fill="${secondary}">SuperDSH AI Agent Workbench</text>`}
 </g></svg>`
   return sharp(Buffer.from(artwork), { density: 72 * scale }).resize(width * scale, height * scale).png().toBuffer()
 }

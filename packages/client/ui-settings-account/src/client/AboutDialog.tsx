@@ -7,7 +7,7 @@ import { loadForkRelease, type ReleaseNotice, type ReleaseSeverity } from './rel
 import { publicContactConfig } from './public-config.ts'
 import css from './AboutDialog.module.css'
 
-const REPOSITORY = 'https://github.com/Water-Run/deepseek-harness-uncensored'
+const REPOSITORY = 'https://github.com/Mikewang0801/SuperDSH'
 const UPSTREAM_REPOSITORY = 'https://github.com/deepseek-ai/deepseek-harness'
 const PURGE_REPOSITORY = process.env.DSH_CLIENT_PURGE_REPO ?? 'https://github.com/kingcharleslzy-ai/dsh-purge'
 const releaseLabels = { major: 'aboutMajor', minor: 'aboutMinor', patch: 'aboutPatch' } as const satisfies Record<ReleaseSeverity, string>
@@ -112,7 +112,7 @@ export function AboutDialog({ t, close, open = true }: { t: AccountMenuProps['t'
           <span className={css.edition}>{t('aboutEdition')}</span></div>
         <h2 className={css.product}>{t('productName')}</h2>
         <p className={css.slogan}>{t('aboutSlogan')}</p>
-        <div className={css.author}><span>{t('aboutAuthor')}</span><a href="https://github.com/Water-Run" target="_blank" rel="noreferrer">{t('aboutAuthorName')}</a></div>
+        <div className={css.author}><span>{t('aboutAuthor')}</span><a href="https://github.com/Mikewang0801" target="_blank" rel="noreferrer">{t('aboutAuthorName')}</a></div>
         <dl className={css.build}>
           <div className={css.versionRow}><dt>{t('forkVersion')}</dt><dd className={css.version}>{recorded(version, t('developmentBuild'))}</dd></div>
           <div><dt>{t('aboutBuiltOn')}</dt><dd>{formatWhen(process.env.DSH_CLIENT_BUILD_TIME, t('unknownBuild'), t)}</dd></div>

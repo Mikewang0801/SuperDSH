@@ -16,8 +16,8 @@ it.each([['DSH upstream commit', en], ['DSH 上游提交', zh]] as const)('%s pr
 
 it('shows fork version, upstream version, commit and time from the installed build', () => {
   const result = desktopAboutDetails({ dshUncensored: { version: '1.0.0', upstreamVersion: '0.2.1' }, dshBuildCommit: 'abcd123', dshBuildDate: '2026-10-23T08:00:00Z' }, '0.2.1', zh)
-  expect(result).toContain('Uncensored 1.0.0')
-  expect(result).toContain('基于 DeepSeek Harness 0.2.1')
+  expect(result).toContain('SuperDSH 1.0.0')
+  expect(result).toContain('基于 DSHU（WaterRun）与 DeepSeek Harness 0.2.1')
   expect(result).toContain('abcd123')
   expect(result).toContain('2026-10-23T08:00:00Z')
   expect(result).toContain('GPL-3.0-or-later')
@@ -33,7 +33,7 @@ it('keeps author and REA source information available before the product rendere
       knowledgeBaseArticles: 294, softseepNotes: 10, exeReverseReferences: 39,
     },
   } }, '0.1.0', zh)
-  for (const text of ['WaterRun', 'REA 6.8.0', '160d821ac9a0', 'https://github.com/morluto/rea', '2026-11-02T07:00:00Z',
+  for (const text of ['Mikewang0801', 'REA 6.8.0', '160d821ac9a0', 'https://github.com/morluto/rea', '2026-11-02T07:00:00Z',
     '8d28320793ed566b04634259217769cb9d5945de', '知识库 294 篇', '不含 MCP 服务']) {
     expect(result).toContain(text)
   }
@@ -55,7 +55,7 @@ it('identifies missing build facts instead of presenting invented version data',
 
 it('shows the sealed calendar build instead of the source product baseline', () => {
   const result = desktopAboutDetails({ dshDisplayVersion: '2026.11.14.2', dshUncensored: { version: '2026.1114.1', upstreamVersion: '0.2.2-rc.3' } }, '2026.1114.2', zh)
-  expect(result).toContain('Uncensored 2026.11.14.2')
+  expect(result).toContain('SuperDSH 2026.11.14.2')
   expect(result).not.toContain('2026.1114.1')
   expect(result).toContain('DeepSeek Harness 0.2.2-rc.3')
 })

@@ -157,7 +157,9 @@ export function AgentPresetSection(props: AgentPresetSectionProps) {
       )
       : selectionLocked ? <p className={css.locked}>{t('modeSwitch.locked')}</p> : null}
     {([true, false] as const).map((builtIn) => {
-      const rows = state.rows.filter(row => isBuiltInPreset(row) === builtIn
+      const SUPERDSH_BUILTIN_MODES = new Set(['research', 'review', 'chat'])
+      const isUnifiedBuiltIn = (row: typeof state.rows[number]) => isBuiltInPreset(row) || SUPERDSH_BUILTIN_MODES.has(row.id)
+      const rows = state.rows.filter(row => isUnifiedBuiltIn(row) === builtIn
         && (developerTools || !requiresCodingTools(row)))
       const entry = builtIn ? null : creatorButton
       if (rows.length === 0 && entry === null) return null
@@ -165,8 +167,9 @@ export function AgentPresetSection(props: AgentPresetSectionProps) {
         {!builtIn && <h4 className={css.groupHead}>{t('customGroup')}</h4>}
         {rows.length === 0 ? null : <ul className={css.cards}>
           {rows.map((row) => {
+            const rowBuiltIn = isUnifiedBuiltIn(row)
             const display = presetDisplayText(row, t)
-            const help = presetGuide(row.id, builtIn ? 'system' : 'user')
+            const help = presetGuide(row.id, rowBuiltIn ? 'system' : 'user')
             const selected = row.id === selectedId
             const selectionAction = row.broken !== undefined ? t('brokenBadge')
               : t(selected ? 'selected' : 'selectCurrent')

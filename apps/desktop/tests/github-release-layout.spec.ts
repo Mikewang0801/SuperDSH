@@ -65,7 +65,7 @@ it('reads the latest release metadata and verifies each platform installer from 
   const draft = '## 从旧版升级\r\n\r\n沿用原来的安装格式。  \r\n安装后从「关于」核对版本。'
   await writeFile(join(source, 'release draft.md'), '\uFEFF' + draft + '\r\n')
   await stageGithubRelease(source, out, false, join(source, 'release draft.md'))
-  const base = 'https://github.com/Water-Run/deepseek-harness-uncensored/releases/download/v' + version + '/'
+  const base = 'https://github.com/Mikewang0801/SuperDSH/releases/download/v' + version + '/'
   const assets = manifest.artifacts.map(file => ({
     name: file.name, size: file.bytes, state: 'uploaded', digest: 'sha256:' + file.sha256, browser_download_url: base + file.name,
   }))
@@ -130,7 +130,7 @@ it('reads the latest release metadata and verifies each platform installer from 
   const client = createClient({ provider: 'custom', updateProvider: GithubInstallerProvider }, updater,
     { isUseMultipleRangeRequest: true, executor, platform })
   const resolved = client.resolveFiles(await client.getLatestVersion())
-  expect(requested).toEqual(['api.github.com/repos/Water-Run/deepseek-harness-uncensored/releases/latest'])
+  expect(requested).toEqual(['api.github.com/repos/Mikewang0801/SuperDSH/releases/latest'])
   expect(resolved[0]?.url.href).toBe(base + name(platform === 'darwin' ? 'mac-arm64.dmg' : 'win-x64.exe'))
   expect(client.isUseMultipleRangeRequest).toBe(false)
   const check = (change: object) => installerUpdateInfo({ ...release, ...change }, '2026.1123.0', 'win32', 'x64')

@@ -12,7 +12,7 @@ export interface ContactConfig {
 }
 /** Validate public questionnaire options. */
 export const ContactConfigFields = {
-  contactFormUrl: z.string().pattern(/^https:\/\/[^/\s]+\//).default('https://github.com/Water-Run/deepseek-harness-uncensored/issues/new/choose'),
+  contactFormUrl: z.string().pattern(/^https:\/\/[^/\s]+\//).default('https://github.com/Mikewang0801/SuperDSH/issues/new/choose'),
   contactSource: z.string().default(''),
   releaseCheckTimeoutMs: z.natural().min(100).max(60_000).default(10_000),
 }

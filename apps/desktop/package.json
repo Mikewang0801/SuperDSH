@@ -5,8 +5,8 @@
   "private": true,
   "license": "GPL-3.0-or-later",
   "author": {
-    "name": "WaterRun",
-    "url": "https://github.com/Water-Run",
+    "name": "Mikewang0801",
+    "url": "https://github.com/Mikewang0801",
     "email": "linzhangrun49@gmail.com"
   },
   "type": "module",
@@ -109,6 +109,6 @@
     "@deepseek-ai/dsh-host-authentication-desktop": "workspace:*",
     "@deepseek-ai/dsh-host-webserver": "workspace:*"
   },
-  "homepage": "https://github.com/Water-Run/deepseek-harness-uncensored",
+  "homepage": "https://github.com/Mikewang0801/SuperDSH",
   "desktopName": "deepseek-harness-uncensored.desktop"
 }
