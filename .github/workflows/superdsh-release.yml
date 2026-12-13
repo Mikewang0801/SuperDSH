@@ -130,6 +130,8 @@ jobs:
         run: echo "PYTHON=${{ steps.setup-python.outputs.python-path }}" >> $env:GITHUB_ENV
       - run: pnpm install --frozen-lockfile
       - name: Build Windows x64 installer
+        env:
+          DSH_DESKTOP_BUILD_VERSION: ${{ needs.prepare-meta.outputs.version }}
         run: pnpm --filter @deepseek-ai/dsh-desktop run package:win:x64:unsigned
       - name: Stage Windows x64 installer and portable zip
         shell: pwsh
@@ -177,6 +179,8 @@ jobs:
           node-version: '24'
       - run: pnpm install --frozen-lockfile
       - name: Build Linux ${{ matrix.arch }} packages
+        env:
+          DSH_DESKTOP_BUILD_VERSION: ${{ needs.prepare-meta.outputs.version }}
         run: pnpm --filter @deepseek-ai/dsh-desktop run package:linux:${{ matrix.arch }}:unsigned
       - name: Stage Linux ${{ matrix.arch }} installers
         shell: bash
@@ -211,6 +215,8 @@ jobs:
           node-version: '24'
       - run: pnpm install --frozen-lockfile
       - name: Build macOS arm64 packages
+        env:
+          DSH_DESKTOP_BUILD_VERSION: ${{ needs.prepare-meta.outputs.version }}
         run: pnpm --filter @deepseek-ai/dsh-desktop run package:mac:arm64:unsigned
       - name: Stage macOS arm64 installers
         shell: bash
@@ -244,6 +250,8 @@ jobs:
           node-version: '24'
       - run: pnpm install --frozen-lockfile
       - name: Build macOS x64 packages
+        env:
+          DSH_DESKTOP_BUILD_VERSION: ${{ needs.prepare-meta.outputs.version }}
         run: pnpm --filter @deepseek-ai/dsh-desktop run package:mac:x64:unsigned
       - name: Stage macOS x64 installers
         shell: bash
@@ -292,6 +300,9 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
       - uses: actions/download-artifact@v4
         with:
           path: collected-artifacts
@@ -300,11 +311,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.prepare-meta.outputs.tag }}
-          PLATFORM: ${{ inputs.platform || 'all' }}
+          REPO: ${{ github.repository }}
+          DRAFT: ${{ inputs.draft == true && 'true' || 'false' }}
+          PRERELEASE: ${{ inputs.prerelease == true && 'true' || 'false' }}
         shell: bash
         run: |
           cd collected-artifacts
+          EXISTING_NOTES="$(mktemp)"
+          VIEW_ERR="$(mktemp)"
+          trap 'rm -f "$EXISTING_NOTES" "$VIEW_ERR"' EXIT
+          RELEASE_EXISTS=0
+          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+            if gh release view "$TAG" --json body --jq .body > "$EXISTING_NOTES" 2> "$VIEW_ERR"; then
+              RELEASE_EXISTS=1
+            elif grep -qi 'release not found' "$VIEW_ERR"; then
+              rm -f "$EXISTING_NOTES"
+            else
+              cat "$VIEW_ERR" >&2
+              exit 1
+            fi
+          fi
+          REQUIRE_COMPLETE=0
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            REQUIRE_COMPLETE=1
+          elif (( ! RELEASE_EXISTS )) && [[ "$DRAFT" != "true" && "$PRERELEASE" != "true" ]]; then
+            REQUIRE_COMPLETE=1
+          fi
+          if (( REQUIRE_COMPLETE )); then
             required_suffixes=(
               plugins-bundle.tar.gz
               win-x64-setup.exe win-x64-portable.zip
@@ -323,7 +356,7 @@ jobs:
             if (( incomplete )); then exit 1; fi
           fi
           sha256sum * > NEW_SUMS.txt
-          if [[ "$PLATFORM" != "all" ]] && gh release view "$TAG" >/dev/null 2>&1; then
+          if (( RELEASE_EXISTS )) && [[ "$GITHUB_REF" != refs/tags/v* ]]; then
             gh release download "$TAG" -p SHA256SUMS.txt -O OLD_SUMS.txt 2>/dev/null || true
           fi
           if [[ -f OLD_SUMS.txt ]]; then
@@ -347,6 +380,20 @@ jobs:
           while read -r sum file; do
             echo "| \`${file}\` | \`${sum}\` |" >> RELEASE_NOTES.md
           done < SHA256SUMS.txt
+          META_ARGS=(--dir . --tag "$TAG" --repo "$REPO" --notes-file RELEASE_NOTES.md)
+          if (( REQUIRE_COMPLETE )); then META_ARGS+=(--require-all); fi
+          if (( RELEASE_EXISTS )) && [[ -s "$EXISTING_NOTES" ]]; then
+            META_ARGS+=(--existing-notes "$EXISTING_NOTES")
+          fi
+          node ../apps/desktop/scripts/generate-superdsh-update-metadata.mjs "${META_ARGS[@]}"
+          if (( REQUIRE_COMPLETE )); then
+            for feed in latest.yml latest-mac.yml latest-linux.yml latest-linux-arm64.yml; do
+              if [[ ! -s "$feed" ]]; then
+                printf 'Missing or empty update feed: %s\n' "$feed" >&2
+                exit 1
+              fi
+            done
+          fi
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -380,7 +427,7 @@ jobs:
               REPLACE_TAGS+=("$old_tag")
             fi
           done < <(git for-each-ref --format='%(contents)' "refs/tags/${TAG}" | sed -n 's/^[Ss]upersedes:[[:space:]]*//p')
-          if [[ "$DRAFT" != "true" && "${#REPLACE_TAGS[@]}" -gt 0 ]]; then
+          if [[ "$DRAFT" != "true" && "$PRERELEASE" != "true" && "${#REPLACE_TAGS[@]}" -gt 0 ]]; then
             for old_tag in "${REPLACE_TAGS[@]}"; do
               if [[ "$old_tag" != "$TAG" ]] && gh release view "$old_tag" >/dev/null 2>&1; then
                 echo "Removing superseded release and tag: ${old_tag}"

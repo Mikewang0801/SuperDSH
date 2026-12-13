@@ -5,13 +5,13 @@ import { expect, it } from 'vitest'
 import { forkUpdateSource, readInstalledUpdateSource } from '../src/update-source.ts'
 
 it('accepts this fork and its packaged GitHub artifact feed', () => {
-  expect(forkUpdateSource({ provider: 'github', owner: 'Water-Run', repo: 'deepseek-harness-uncensored' })).toMatchObject({ provider: 'github' })
-  const url = 'https://github.com/Water-Run/deepseek-harness-uncensored/releases/latest/download/'
+  expect(forkUpdateSource({ provider: 'github', owner: 'Mikewang0801', repo: 'SuperDSH' })).toMatchObject({ provider: 'github' })
+  const url = 'https://github.com/Mikewang0801/SuperDSH/releases/latest/download/'
   expect(forkUpdateSource({ provider: 'generic', url })).toEqual({ provider: 'generic', url, useMultipleRangeRequest: false })
 })
 
 it('uses single ranges for a pinned GitHub release even if its configuration requests multipart', () => {
-  const url = 'https://github.com/Water-Run/deepseek-harness-uncensored/releases/download/v1.0.0/'
+  const url = 'https://github.com/Mikewang0801/SuperDSH/releases/download/v1.0.0/'
   expect(forkUpdateSource({ provider: 'generic', url, useMultipleRangeRequest: true }))
     .toEqual({ provider: 'generic', url, useMultipleRangeRequest: false })
 })
@@ -19,22 +19,24 @@ it('uses single ranges for a pinned GitHub release even if its configuration req
 it.each([
   'https://download.deepseek.com/feed/', 'https://myqcloud.com/feed/', 'https://bucket.cos.ap-beijing.myqcloud.com/feed/',
   'https://github.com/deepseek-ai/deepseek-harness/releases/latest/download/',
-  'http://github.com/Water-Run/deepseek-harness-uncensored/releases/latest/download/',
-  'https://github.com/Water-Run/deepseek-harness-uncensored-other/releases/latest/download/',
-  'https://user:pass@github.com/Water-Run/deepseek-harness-uncensored/releases/latest/download/',
+  'https://github.com/Water-Run/deepseek-harness-uncensored/releases/latest/download/',
+  'http://github.com/Mikewang0801/SuperDSH/releases/latest/download/',
+  'https://github.com/Mikewang0801/SuperDSH-other/releases/latest/download/',
+  'https://user:pass@github.com/Mikewang0801/SuperDSH/releases/latest/download/',
 ])('refuses untrusted update source %s before provider creation', (url) => {
   expect(() => forkUpdateSource({ provider: 'generic', url })).toThrow()
 })
 
 it('rejects an overridden GitHub host and unknown provider', () => {
-  expect(() => forkUpdateSource({ provider: 'github', owner: 'Water-Run', repo: 'deepseek-harness-uncensored', host: 'elsewhere.invalid' })).toThrow()
+  expect(() => forkUpdateSource({ provider: 'github', owner: 'Mikewang0801', repo: 'SuperDSH', host: 'elsewhere.invalid' })).toThrow()
+  expect(() => forkUpdateSource({ provider: 'github', owner: 'Water-Run', repo: 'deepseek-harness-uncensored' })).toThrow()
   expect(() => forkUpdateSource({ provider: 's3' })).toThrow()
 })
 
 it('accepts a publisher-free unsigned install and requires a complete publisher when one is declared', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'dshu-update-source-'))
   const path = join(directory, 'app-update.yml')
-  const source = { provider: 'github', owner: 'Water-Run', repo: 'deepseek-harness-uncensored' }
+  const source = { provider: 'github', owner: 'Mikewang0801', repo: 'SuperDSH' }
   const publisher = String.raw`CN=Fixture\20Publisher,O=Fixture\2c\20Inc.,C=CN`
   await writeFile(path, JSON.stringify(source))
   try {

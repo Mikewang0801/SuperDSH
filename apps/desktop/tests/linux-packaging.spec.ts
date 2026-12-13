@@ -24,7 +24,7 @@ it('selects a native Linux x64 target with independent outputs and product ident
   expect(config.appId).toBe('com.deepseek.dsh.uncensored')
   expect(config.linux).toMatchObject({ executableName: 'deepseek-harness-uncensored', syncDesktopName: true, target: ['deb', 'rpm', 'tar.gz'] })
   expect(config.protocols).toEqual([{ name: 'DeepSeek Harness Uncensored', schemes: ['dshu'] }])
-  expect(config.publish).toEqual([{ provider: 'generic', url: 'https://github.com/Water-Run/deepseek-harness-uncensored/releases/latest/download/', channel: 'latest' }])
+  expect(config.publish).toEqual([{ provider: 'generic', url: 'https://github.com/Mikewang0801/SuperDSH/releases/latest/download/', channel: 'latest' }])
   // The Linux Host runs on the bundled Node, which reads plain files rather than the archive.
   expect(config.asarUnpack).toContain('**/dsh/**/*')
 })

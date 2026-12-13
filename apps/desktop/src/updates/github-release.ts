@@ -1,4 +1,4 @@
-/** Discover signed-build inputs in the latest public DSHU release. */
+/** Discover installers in the latest public SuperDSH release. */
 import { parseCalendarVersion, runtimeProductVersion } from '@deepseek-ai/dsh-product-version/bootstrap'
 import type { CustomPublishOptions, UpdateInfo } from 'builder-util-runtime'
 import type { AppUpdater, ResolvedUpdateFileInfo } from 'electron-updater'
@@ -32,22 +32,14 @@ export function installerUpdateInfo(document: unknown, installedVersion: string,
   platform: ProviderRuntimeOptions['platform'], arch: string): UpdateInfo {
   const release = releaseSchema.parse(document)
   const version = parseCalendarVersion(release.tag_name.slice(1))
-  if (!version || release.tag_name !== 'v' + version.display) throw new Error('desktop update: invalid DSHU release tag')
+  if (!version || release.tag_name !== 'v' + version.display) throw new Error('desktop update: invalid SuperDSH release tag')
   const info = { version: version.runtime, releaseDate: release.published_at }
   if (!gt(version.runtime, runtimeProductVersion(installedVersion))) return { ...info, files: [], path: '', sha512: '' }
   const markers = [...(release.body ?? '').matchAll(/^<!-- dshu-installers-v1 (.+) -->$/gmu)]
   const marker = markers[0]?.[1]
   if (markers.length !== 1 || marker === undefined) throw new Error('desktop update: expected one installer checksum list in the release notes')
   const receipts = hashes.parse(JSON.parse(marker))
-  const target = platform === 'darwin' ? 'mac' : platform === 'win32' ? 'win' : 'linux'
-  let extensions: string[]
-  if (target === 'win' && arch === 'x64') extensions = ['exe']
-  else if (target === 'mac' && arch === 'arm64') extensions = ['dmg']
-  else if (target === 'linux' && arch === 'x64') extensions = ['deb', 'rpm']
-  else if (target === 'linux' && arch === 'arm64') extensions = ['deb']
-  else throw new Error('desktop update: unsupported installer target ' + target + '-' + arch)
-  const files = extensions.map((extension) => {
-    const name = ['DSHU', version.display, target, arch].join('-') + '.' + extension
+  const files = installerAssetNames(release.tag_name, platform, arch).map((name) => {
     const entries = receipts.filter(item => item.name === name)
     const assets = release.assets.filter(item => item.name === name)
     const asset = assets[0], receipt = entries[0]
@@ -73,52 +65,52 @@ const feedSchema = z.object({
   })).min(1),
 })
 
-/** Installer extensions a checked platform and architecture accepts. */
-function installerExtensions(platform: ProviderRuntimeOptions['platform'], arch: string): string[] {
-  const target = platform === 'darwin' ? 'mac' : platform === 'win32' ? 'win' : 'linux'
-  if (target === 'win' && arch === 'x64') return ['exe']
-  if (target === 'mac' && arch === 'arm64') return ['dmg']
-  if (target === 'linux' && arch === 'x64') return ['deb', 'rpm']
-  if (target === 'linux' && arch === 'arm64') return ['deb']
-  throw new Error('desktop update: unsupported installer target ' + target + '-' + arch)
+/** Exact public asset names for the running platform and architecture. */
+function installerAssetNames(tag: string, platform: ProviderRuntimeOptions['platform'], arch: string): string[] {
+  const prefix = `SuperDSH-${tag}-`
+  if (platform === 'win32' && arch === 'x64') return [prefix + 'win-x64-setup.exe']
+  if (platform === 'darwin' && (arch === 'arm64' || arch === 'x64')) return [prefix + `mac-${arch}.dmg`]
+  if (platform === 'linux' && arch === 'x64') return [prefix + 'linux-x64.deb', prefix + 'linux-x64.rpm']
+  if (platform === 'linux' && arch === 'arm64') return [prefix + 'linux-arm64.deb']
+  throw new Error(`desktop update: unsupported installer target ${platform}-${arch}`)
 }
 
-/**
- * Read one release feed into updater metadata.
- * @param document - Parsed `latest.yml` published with the current release.
- * @param installedVersion - Local runtime version used to exclude downgrades.
- * @param platform - Platform of the installed application.
- * @param arch - Architecture of the installed application.
- * @returns Update metadata, or undefined when the feed does not name this target.
- * @throws Error when the feed is malformed or names no installer for this target.
- */
+/** Read the static release feed without trusting URLs outside the public SuperDSH release. */
 export function feedUpdateInfo(document: unknown, installedVersion: string,
-  platform: ProviderRuntimeOptions['platform'], arch: string): UpdateInfo | undefined {
+  platform: ProviderRuntimeOptions['platform'], arch: string): UpdateInfo {
   const feed = feedSchema.parse(document)
-  // The installers' own asset URLs carry the release tag, so the feed needs no
-  // second document to state which version it describes.
-  const tag = feed.files.map(file => /\/([^/]+)\/[^/]+$/u.exec(new URL(file.url).pathname)?.[1]).find(name => name !== undefined)
-  if (tag === undefined) return undefined
-  const version = parseCalendarVersion(tag.replace(/^v/u, ''))
-  if (!version) throw new Error('desktop update: release feed names an unreadable version ' + tag)
-  // The feed carries no publication time; the installer checksum is what the update path verifies.
+  const tags = new Set(feed.files.map((file) => {
+    const url = new URL(file.url)
+    const tag = /^\/Mikewang0801\/SuperDSH\/releases\/download\/([^/]+)\/[^/]+$/u.exec(url.pathname)?.[1]
+    if (tag === undefined || url.protocol !== 'https:' || url.hostname !== 'github.com' || url.port !== ''
+      || url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '') {
+      throw new Error('desktop update: untrusted installer URL in release feed')
+    }
+    return tag
+  }))
+  const [tag] = tags
+  const version = tag === undefined ? undefined : parseCalendarVersion(tag.slice(1))
+  if (tags.size !== 1 || !version || tag !== 'v' + version.display || feed.version !== version.runtime) {
+    throw new Error('desktop update: inconsistent release feed version')
+  }
   const info = { version: version.runtime, releaseDate: '' }
   if (!gt(version.runtime, runtimeProductVersion(installedVersion))) return { ...info, files: [], path: '', sha512: '' }
-  const extensions = installerExtensions(platform, arch)
-  const name = ['DSHU', version.display, platform === 'darwin' ? 'mac' : platform === 'win32' ? 'win' : 'linux', arch].join('-')
-  const file = feed.files.find(item => extensions.some(extension => item.url.endsWith(name + '.' + extension)))
-  if (file === undefined) throw new Error('desktop update: release feed has no installer for ' + name)
-  return { ...info, files: [file], path: file.url, sha512: file.sha512 }
+  const base = `https://github.com/${repository}/releases/download/${tag}/`
+  const files = installerAssetNames(tag, platform, arch).map((name) => {
+    const matches = feed.files.filter(file => file.url === base + name)
+    const [file] = matches
+    if (matches.length !== 1 || !file) throw new Error('desktop update: expected one release feed installer for ' + name)
+    return file
+  })
+  const [primary] = files
+  if (!primary) throw new Error('desktop update: no installer for the selected target')
+  return { ...info, files, path: primary.url, sha512: primary.sha512 }
 }
 
-/** Download and read the release feed, which is served without the REST API quota. */
-async function fetchFeedUpdateInfo(installedVersion: string,
-  platform: ProviderRuntimeOptions['platform'], arch: string): Promise<UpdateInfo | undefined> {
-  const feedName = platform === 'win32' ? 'latest.yml' : platform === 'darwin' ? 'latest-mac.yml' : `latest-linux${arch === 'arm64' ? '-arm64' : ''}.yml`
-  const response = await fetch('https://github.com/' + repository + '/releases/latest/download/' + feedName,
-    { headers: { 'User-Agent': 'DSHU-Desktop-Updater' } })
-  if (!response.ok) throw new Error('desktop update: release feed responded ' + response.status)
-  return feedUpdateInfo(load(await response.text()), installedVersion, platform, arch)
+function isFallbackApiError(error: unknown): boolean {
+  const status = typeof error === 'object' && error !== null && 'statusCode' in error && typeof error.statusCode === 'number'
+    ? error.statusCode : undefined
+  return status === undefined || status === 403 || status === 429 || (status >= 500 && status < 600)
 }
 
 /** Resolve only tag-pinned installers for the checked public release and running platform. */
@@ -129,17 +121,23 @@ export class GithubInstallerProvider extends Provider<UpdateInfo> {
 
   override async getLatestVersion(): Promise<UpdateInfo> {
     const installed = this.updater.currentVersion.version
+    const { platform } = this.runtime
+    const arch = process.arch
+    const headers = { 'User-Agent': 'SuperDSH-Desktop-Updater' }
+    const url = new URL(`https://api.github.com/repos/${repository}/releases/latest`)
+    let raw: string | null
     try {
-      const url = new URL('https://api.github.com/repos/' + repository + '/releases/latest')
-      const raw = await this.httpRequest(url, { Accept: 'application/vnd.github+json', 'User-Agent': 'DSHU-Desktop-Updater' })
-      return installerUpdateInfo(JSON.parse(raw ?? 'null'), installed, this.runtime.platform, process.arch)
+      raw = await this.httpRequest(url, { ...headers, Accept: 'application/vnd.github+json' })
     } catch (error) {
-      // The release feed is a static asset: GitHub serves it without the REST
-      // API's per-address quota, so a rate-limited check still resolves.
-      const info = await fetchFeedUpdateInfo(installed, this.runtime.platform, process.arch)
-      if (info !== undefined) return info
-      throw error
+      if (!isFallbackApiError(error)) throw error
+      // The static asset is served without the REST API quota. Use the same Electron transport.
+      const feedName = platform === 'win32' ? 'latest.yml' : platform === 'darwin' ? 'latest-mac.yml'
+        : `latest-linux${arch === 'arm64' ? '-arm64' : ''}.yml`
+      const feedUrl = new URL(`https://github.com/${repository}/releases/latest/download/${feedName}`)
+      return feedUpdateInfo(load(await this.httpRequest(feedUrl, headers) ?? ''), installed, platform, arch)
     }
+    // A successful HTTP response with invalid metadata must fail, not fall back.
+    return installerUpdateInfo(JSON.parse(raw ?? 'null'), installed, platform, arch)
   }
 
   override resolveFiles(info: UpdateInfo): ResolvedUpdateFileInfo[] {

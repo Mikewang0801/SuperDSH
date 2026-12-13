@@ -1,7 +1,7 @@
 /** Public GitHub release feed shared by packaging and release records. */
 import { resolveDesktopAutoUpdateTarget } from './desktop-auto-update-environment.mjs'
 
-const DEFAULT_RELEASE_REPO = 'Water-Run/deepseek-harness-uncensored'
+const DEFAULT_RELEASE_REPO = 'Mikewang0801/SuperDSH'
 const SAFE_REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u
 
 /**
