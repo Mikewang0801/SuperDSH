@@ -161,32 +161,114 @@
 
 ### 1. 预编译安装包下载
 
-前往 **[Releases 页面](https://github.com/Mikewang0801/SuperDSH/releases)** 获取对应操作系统的分发包：
+前往 **[Releases 页面](https://github.com/Mikewang0801/SuperDSH/releases)**（最新稳定版推荐 **[v1.1.0](https://github.com/Mikewang0801/SuperDSH/releases/tag/v1.1.0)**）获取对应操作系统的分发包：
 
 | 平台 | 架构 | 制品格式 | 适用说明 |
 | --- | --- | --- | --- |
 | **Windows** | `x64` | `SuperDSH-<tag>-win-x64-setup.exe` / `portable.zip` | 图形安装程序（NSIS）与免安装绿色便携包 |
-| **macOS** | `arm64`（Apple Silicon） | `SuperDSH-<tag>-mac-arm64.dmg` / `.zip` | M1 / M2 / M3 / M4 系列 Mac 原生通用包 |
-| **macOS** | `x64`（Intel） | `SuperDSH-<tag>-mac-x64.dmg` / `.zip` | Intel 芯片 Mac 安装包（打 Tag 发布或手动勾选） |
-| **Linux** | `x64` / `arm64` | `SuperDSH-<tag>-linux-<arch>.deb` / `.rpm` / `.tar.gz` | Ubuntu / Debian / Fedora / Arch 与便携解压运行 |
-| **Web / CLI 插件包** | 跨平台 | `SuperDSH-<tag>-plugins-bundle.tar.gz` | 全部 6 个定制插件 `.tgz` 校验归档与本地启动脚本 |
+| **macOS** | `arm64`（Apple Silicon） | `SuperDSH-<tag>-mac-arm64.dmg` / `.zip` | M1 / M2 / M3 / M4 系列 Mac 原生桌面包 |
+| **macOS** | `x64`（Intel） | `SuperDSH-<tag>-mac-x64.dmg` / `.zip` | Intel 芯片 Mac 原生桌面包 |
+| **Linux** | `x64` | `SuperDSH-<tag>-linux-x64.deb` / `.rpm` / `.tar.gz` | Ubuntu / Debian、Fedora / RHEL 与免安装压缩包 |
+| **Linux** | `arm64` | `SuperDSH-<tag>-linux-arm64.deb` / `.tar.gz` | ARM64 Linux 发行版桌面包（如 Ubuntu ARM64 / 树莓派等） |
+| **Web / CLI 插件包** | 跨平台 | `SuperDSH-<tag>-plugins-bundle.tar.gz` | 全部 6 个定制插件 `.tgz` 校验归档与本地 Web 启动脚本 |
 
 > [!NOTE]
-> CI 默认构建无硬件代码签名证书版本（`unsigned`），首次打开安装器若遇到 Windows SmartScreen 或 macOS“无法验证开发者”提示，可在系统“允许仍要运行 / 隐私与安全性”中一键放行。
+> CI 默认构建无硬件代码签名证书版本（`unsigned`），首次打开安装器若遇到 Windows SmartScreen 或 macOS“无法验证开发者”提示，按下方对应系统步骤一键放行即可。
 
-### 2. 一键在 GitHub Actions 云端自动制作全平台安装包
+---
+
+### 2. 各系统详细安装指南
+
+#### Windows（64 位 `x64`）
+
+- **方式一：标准安装版（推荐）**
+  1. 下载 `SuperDSH-v1.1.0-win-x64-setup.exe`。
+  2. 双击运行安装向导（如弹出 **Windows 已保护你的电脑 / SmartScreen** 蓝色提示框，点击左下角 **“更多信息” -> “仍要运行”**）。
+  3. 按向导选择安装路径并完成安装，从桌面快捷方式或开始菜单启动 **`DeepSeek Harness Uncensored`**。
+- **方式二：绿色免安装便携版**
+  1. 下载 `SuperDSH-v1.1.0-win-x64-portable.zip`。
+  2. **完整解压**到一个不含过深层级或特殊限制的目录（例如 `D:\SuperDSH\`，请勿在压缩包内直接双击）。
+  3. 进入解压目录，双击运行 **`DeepSeek Harness Uncensored.exe`** 即可使用。
+
+#### macOS（Apple Silicon `arm64` / Intel `x64`）
+
+- **版本选择**：M1 / M2 / M3 / M4 芯片 Mac 请下载 **`mac-arm64`**；老款 Intel 芯片 Mac 请下载 **`mac-x64`**（可在桌面左上角 `苹果菜单 -> 关于本机` 中确认芯片类型）。
+- **安装步骤**：
+  1. 推荐下载 `.dmg`（或 `.zip` 解压），双击打开后将 **`DeepSeek Harness Uncensored.app`** 拖入 **`应用程序（Applications）`** 文件夹。
+  2. 由于社区版未附带 Apple 付费开发者公证签名，首次打开若提示 **“无法验证开发者” / “已损坏，无法打开”**，请在终端执行一次放行命令移除隔离属性：
+     ```bash
+     xattr -cr "/Applications/DeepSeek Harness Uncensored.app"
+     ```
+     或者前往 **系统设置 -> 隐私与安全性**，在最下方点击 **“仍要打开”**。
+
+#### Linux（`x64` / `arm64`）
+
+- **Ubuntu / Debian / Linux Mint 等 `.deb` 系（支持 `x64` 与 `arm64`）**：
+  ```bash
+  # x64 架构示例
+  sudo apt update
+  sudo apt install -y ./SuperDSH-v1.1.0-linux-x64.deb
+
+  # arm64 架构示例
+  sudo apt install -y ./SuperDSH-v1.1.0-linux-arm64.deb
+  ```
+- **Fedora / RHEL / Rocky / openSUSE 等 `.rpm` 系（`x64`）**：
+  ```bash
+  sudo dnf install -y ./SuperDSH-v1.1.0-linux-x64.rpm
+  ```
+- **其他发行版（Arch / Manjaro / 免安装便携运行）**：
+  ```bash
+  tar -xzf SuperDSH-v1.1.0-linux-x64.tar.gz -C ~/Applications
+  cd ~/Applications/deepseek-harness-uncensored*
+  ./deepseek-harness-uncensored
+  ```
+  > 若部分精简 Linux 桌面环境因 `chrome-sandbox` 权限问题无法拉起界面，可在启动命令后附加 `--no-sandbox` 参数。
+
+#### Web / CLI 便携插件包（`plugins-bundle.tar.gz`）
+
+如果你希望在无桌面环境的服务器或源码工作区里直接启动 Web 工作台并加载全套 6 个 SuperDSH 插件：
+```bash
+tar -xzf SuperDSH-v1.1.0-plugins-bundle.tar.gz
+cd SuperDSH-plugins-bundle
+sha256sum -c SHA256SUMS.txt
+```
+`tarballs/` 内包含全部 6 个可独立安装的 `.tgz` 插件包，配套 `start-superdsh-web.sh` 供源码工作区一键拉起本地 Web 服务。
+
+#### 下载完整性校验（可选，读取 `SHA256SUMS.txt`）
+
+从 Releases 下载安装包与 `SHA256SUMS.txt` 到同一目录后，可使用对应命令核对哈希：
+- **Windows PowerShell**：
+  ```powershell
+  Get-FileHash .\SuperDSH-v1.1.0-win-x64-setup.exe -Algorithm SHA256
+  ```
+- **macOS**：
+  ```bash
+  shasum -a 256 SuperDSH-v1.1.0-mac-arm64.dmg
+  ```
+- **Linux**：
+  ```bash
+  sha256sum -c --ignore-missing SHA256SUMS.txt
+  ```
+
+#### 首次启动 3 步快速上手
+
+1. **选择工作区**：进入首页后点击 **选择工作区**，指定任意本地项目目录或新建空白工作目录。
+2. **接入模型服务**：打开 **设置 -> 模型**，既可登录官方账号，也可直接使用 **Ollama / LM Studio / 硅基流动 / 火山方舟 / 阿里百炼 / OpenAI / Anthropic / Gemini 中转** 8 大一键模板填入 Base URL 与 API Key。
+3. **体验 SuperDSH 增强能力**：在输入框上方切换 **7 大专业模式**、左侧栏点击 **插件市场 / 用量统计 / 全文搜索**，或点击麦克风图标（`Alt+V`）启用零密钥语音听写与回复朗读。
+
+### 3. 一键在 GitHub Actions 云端自动制作全平台安装包
 
 本仓库已内置免自建 Runner 的全平台云端打包工作流 **[superdsh-release.yml](.github/workflows/superdsh-release.yml)**：
 
 - **方式 A（推荐，推送版本标签自动打包并发布 Release）**：
   ```bash
-  git tag v2026.12.12.0
-  git push origin v2026.12.12.0
+  git tag v1.1.0
+  git push origin v1.1.0
   ```
-- **方式 B（GitHub 网页端手动点按钮触发）**：
-  打开仓库 `Actions -> SuperDSH Multi-Platform Release -> Run workflow`，按需填写版本号、是否构建 macOS Intel 以及是否设为草稿即可自动并发产出 Windows / macOS / Linux 全套安装器与 `SHA256SUMS.txt` 校验表并挂载到 Releases。
+- **方式 B（GitHub 网页端手动点按钮触发或按单平台补包）**：
+  打开仓库 `Actions -> SuperDSH Multi-Platform Release -> Run workflow`，支持填写版本号、选择目标平台矩阵（`all` / `windows-and-linux-x64` / `windows` / `linux-x64` / `linux` / `macos`）、是否构建 macOS Intel 以及是否设为草稿；构建完成后自动合并产出全套安装包与 `SHA256SUMS.txt` 校验表并挂载到 Releases。
 
-### 3. 本地开发与从源码打包命令
+### 4. 本地开发与从源码打包命令
 
 ```bash
 # 安装工作区依赖

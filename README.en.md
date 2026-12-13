@@ -161,32 +161,114 @@ Configured cleanly via [packages/bundle/web-app/cordis.patch.yml](packages/bundl
 
 ### 1. Pre-Built Installers & Archives
 
-Check **[GitHub Releases](https://github.com/Mikewang0801/SuperDSH/releases)** for builds across every major OS:
+Download builds for every major OS from **[GitHub Releases](https://github.com/Mikewang0801/SuperDSH/releases)** (latest recommended release: **[v1.1.0](https://github.com/Mikewang0801/SuperDSH/releases/tag/v1.1.0)**):
 
 | OS | Architecture | Formats | Notes |
 | --- | --- | --- | --- |
-| **Windows** | `x64` | `SuperDSH-<tag>-win-x64-setup.exe` / `portable.zip` | NSIS installer and zero-install portable archive |
-| **macOS** | `arm64` (Apple Silicon) | `SuperDSH-<tag>-mac-arm64.dmg` / `.zip` | Native Apple Silicon desktop bundle |
-| **macOS** | `x64` (Intel) | `SuperDSH-<tag>-mac-x64.dmg` / `.zip` | Built on release tags or via manual workflow option |
-| **Linux** | `x64` / `arm64` | `SuperDSH-<tag>-linux-<arch>.deb` / `.rpm` / `.tar.gz` | Native packages for Debian/Ubuntu, Fedora/RHEL, and portable tarballs |
+| **Windows** | `x64` | `SuperDSH-<tag>-win-x64-setup.exe` / `portable.zip` | NSIS graphical installer and zero-install portable archive |
+| **macOS** | `arm64` (Apple Silicon) | `SuperDSH-<tag>-mac-arm64.dmg` / `.zip` | Native Apple Silicon bundle (M1 / M2 / M3 / M4) |
+| **macOS** | `x64` (Intel) | `SuperDSH-<tag>-mac-x64.dmg` / `.zip` | Native Intel Mac desktop bundle |
+| **Linux** | `x64` | `SuperDSH-<tag>-linux-x64.deb` / `.rpm` / `.tar.gz` | Native `.deb`, `.rpm`, and portable tarball for x64 Linux |
+| **Linux** | `arm64` | `SuperDSH-<tag>-linux-arm64.deb` / `.tar.gz` | Native `.deb` and portable tarball for ARM64 Linux |
 | **Web / CLI Bundle** | Cross-platform | `SuperDSH-<tag>-plugins-bundle.tar.gz` | All 6 verified plugin `.tgz` archives with SHA-256 checksums & launcher script |
 
 > [!NOTE]
-> Community/personal CI builds ship unsigned (`DSH_DESKTOP_UNSIGNED=1`). On first launch, bypass Windows SmartScreen or macOS Gatekeeper ("Open Anyway" in Privacy & Security) if prompted.
+> Community/personal CI builds ship unsigned (`DSH_DESKTOP_UNSIGNED=1`). Follow the per-OS first-launch steps below to bypass Windows SmartScreen or macOS Gatekeeper cleanly.
 
-### 2. One-Click Cloud Packaging via GitHub Actions
+---
+
+### 2. Platform-by-Platform Installation Guide
+
+#### Windows (64-bit `x64`)
+
+- **Option A: Standard Installer (Recommended)**
+  1. Download `SuperDSH-v1.1.0-win-x64-setup.exe`.
+  2. Double-click to launch the installer. If Windows SmartScreen appears, click **"More info" -> "Run anyway"**.
+  3. Complete the setup wizard and launch **`DeepSeek Harness Uncensored`** from the Start Menu or Desktop shortcut.
+- **Option B: Portable Archive (Zero Install)**
+  1. Download `SuperDSH-v1.1.0-win-x64-portable.zip`.
+  2. **Extract the entire archive** to a clean folder (such as `D:\SuperDSH\`; do not run directly inside the ZIP viewer).
+  3. Run **`DeepSeek Harness Uncensored.exe`** inside the extracted folder.
+
+#### macOS (Apple Silicon `arm64` / Intel `x64`)
+
+- **Choose Your Build**: Download **`mac-arm64`** for M1 / M2 / M3 / M4 Macs, or **`mac-x64`** for Intel-based Macs (`Apple Menu -> About This Mac`).
+- **Installation**:
+  1. Open the `.dmg` (or extract the `.zip`) and drag **`DeepSeek Harness Uncensored.app`** into **`/Applications`**.
+  2. Because community builds are unsigned, if macOS reports an unverified developer or damaged app warning on first launch, run this command once in Terminal:
+     ```bash
+     xattr -cr "/Applications/DeepSeek Harness Uncensored.app"
+     ```
+     Or go to **System Settings -> Privacy & Security** and click **"Open Anyway"**.
+
+#### Linux (`x64` / `arm64`)
+
+- **Ubuntu / Debian / Linux Mint (`.deb`, supports `x64` and `arm64`)**:
+  ```bash
+  # x64
+  sudo apt update
+  sudo apt install -y ./SuperDSH-v1.1.0-linux-x64.deb
+
+  # arm64
+  sudo apt install -y ./SuperDSH-v1.1.0-linux-arm64.deb
+  ```
+- **Fedora / RHEL / Rocky / openSUSE (`.rpm`, `x64`)**:
+  ```bash
+  sudo dnf install -y ./SuperDSH-v1.1.0-linux-x64.rpm
+  ```
+- **Arch / Other Distros / Portable Tarball**:
+  ```bash
+  tar -xzf SuperDSH-v1.1.0-linux-x64.tar.gz -C ~/Applications
+  cd ~/Applications/deepseek-harness-uncensored*
+  ./deepseek-harness-uncensored
+  ```
+  > If a minimal Linux desktop environment restricts Electron's SUID sandbox, pass `--no-sandbox` when launching.
+
+#### Web / CLI Portable Plugin Bundle (`plugins-bundle.tar.gz`)
+
+For headless servers or source checkouts running the Web workbench with all 6 SuperDSH plugins pre-packed:
+```bash
+tar -xzf SuperDSH-v1.1.0-plugins-bundle.tar.gz
+cd SuperDSH-plugins-bundle
+sha256sum -c SHA256SUMS.txt
+```
+Inside `tarballs/` are all 6 standalone `.tgz` packages alongside `start-superdsh-web.sh` for source checkouts.
+
+#### Checksum Verification (Optional)
+
+Download both the installer and `SHA256SUMS.txt` into the same directory:
+- **Windows PowerShell**:
+  ```powershell
+  Get-FileHash .\SuperDSH-v1.1.0-win-x64-setup.exe -Algorithm SHA256
+  ```
+- **macOS**:
+  ```bash
+  shasum -a 256 SuperDSH-v1.1.0-mac-arm64.dmg
+  ```
+- **Linux**:
+  ```bash
+  sha256sum -c --ignore-missing SHA256SUMS.txt
+  ```
+
+#### First-Launch Quick Start (3 Steps)
+
+1. **Select a Workspace**: Click **Select Workspace** on the home screen to pick a project folder or empty scratch workspace.
+2. **Configure a Model**: Open **Settings -> Models** to sign in or click any of the **8 quick-fill API templates** (Ollama, LM Studio, SiliconFlow, Volcengine, Bailian, OpenAI/Anthropic/Gemini relays).
+3. **Explore SuperDSH Features**: Switch across the **7 agent modes** above the composer, open **Plugin Market / Usage / Search** in the sidebar, or click the microphone (`Alt+V`) for browser-native dictation and read-aloud.
+
+### 3. One-Click Cloud Packaging via GitHub Actions
 
 This repository ships a self-contained multi-OS GitHub Actions release workflow at **[.github/workflows/superdsh-release.yml](.github/workflows/superdsh-release.yml)** (runs cleanly on GitHub-hosted runners with zero external secrets required):
 
 - **Option A — Tag Push (Recommended)**:
   ```bash
-  git tag v2026.12.12.0
-  git push origin v2026.12.12.0
+  git tag v1.1.0
+  git push origin v1.1.0
   ```
-- **Option B — Manual Dispatch**:
-  Open `Actions -> SuperDSH Multi-Platform Release -> Run workflow`, optionally customize the release version or enable Intel macOS, and let the matrix build Windows, macOS, Linux packages plus `SHA256SUMS.txt` automatically into GitHub Releases.
+- **Option B — Manual Dispatch & Per-Platform Supplement**:
+  Open `Actions -> SuperDSH Multi-Platform Release -> Run workflow`, choose your version, draft/prerelease options, and target `platform` (`all`, `windows-and-linux-x64`, `windows`, `linux-x64`, `linux`, or `macos`); when supplementing an existing tag, new artifacts and `SHA256SUMS.txt` entries are merged automatically into that GitHub Release.
 
-### 3. Local Development & Packaging Commands
+### 4. Local Development & Packaging Commands
 
 ```bash
 # Install workspace dependencies
