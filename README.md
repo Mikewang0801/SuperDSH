@@ -14,7 +14,7 @@
 [![基线](https://img.shields.io/badge/基线-DSHU%202026.12.11.0%20%2F%20DSH%200.2.3--alpha.4-15803D?style=flat-square)](product.json)
 [![许可](https://img.shields.io/badge/许可-GPL--3.0--or--later-A16207?style=flat-square)](LICENSE)
 
-[为什么选择 SuperDSH](#为什么选择-superdsh) | [独家八大增强](#superdsh-独家八大增强) | [七大专业模式](#一七大智能体模式矩阵) | [用量可视化](#二kettu-风格-token-用量统计看板) | [下载与打包](#多平台安装包下载与发布) | [架构设计](#插件化架构总览) | [致谢](#致谢与开源许可)
+[为什么选择 SuperDSH](#为什么选择-superdsh) | [独家八大增强](#superdsh-独家八大增强) | [七大专业模式](#一七大智能体模式矩阵) | [用量可视化](#二kettu-风格-token-用量统计看板) | [下载与打包](#多平台安装包下载与发布) | [架构设计](#插件化架构总览) | [内测反馈群](#内测交流与问题反馈) | [致谢](#致谢与开源许可)
 
 </div>
 
@@ -335,6 +335,17 @@ flowchart LR
 git fetch upstream && git checkout superdsh && git rebase upstream/main
 pnpm install --prefer-offline && pnpm run build:plugins
 ```
+
+---
+
+## 内测交流与问题反馈
+
+欢迎加入 **SuperDSH 内测群** 反馈安装、运行、插件兼容性或体验改进建议，帮助我们持续打磨后续版本；也欢迎直接在 **[GitHub Issues](https://github.com/Mikewang0801/SuperDSH/issues)** 提交问题与需求。
+
+<div align="center">
+  <img src="docs/assets/superdsh/beta-wechat-group.jpg" width="280" alt="SuperDSH 微信内测群二维码">
+  <p><sub>微信扫码加入「SuperDSH 内测群」（微信群二维码 7 天内有效；如已过期，请在 GitHub Issues 留言获取最新二维码）</sub></p>
+</div>
 
 ---
 

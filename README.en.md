@@ -14,7 +14,7 @@
 [![Base](https://img.shields.io/badge/Base-DSHU%202026.12.11.0%20%2F%20DSH%200.2.3--alpha.4-15803D?style=flat-square)](product.json)
 [![License](https://img.shields.io/badge/License-GPL--3.0--or--later-A16207?style=flat-square)](LICENSE)
 
-[Why SuperDSH](#why-superdsh) | [8 Exclusive Upgrades](#eight-superdsh-enhancements) | [7 Agent Modes](#1-seven-specialized-agent-modes) | [Usage Analytics](#2-kettu-inspired-token-usage-dashboard) | [Downloads & Packaging](#multi-platform-downloads-and-release-builds) | [Architecture](#modular-architecture-overview) | [Credits](#credits-and-license)
+[Why SuperDSH](#why-superdsh) | [8 Exclusive Upgrades](#eight-superdsh-enhancements) | [7 Agent Modes](#1-seven-specialized-agent-modes) | [Usage Analytics](#2-kettu-inspired-token-usage-dashboard) | [Downloads & Packaging](#multi-platform-downloads-and-release-builds) | [Architecture](#modular-architecture-overview) | [Beta Feedback](#beta-community-and-feedback) | [Credits](#credits-and-license)
 
 </div>
 
@@ -335,6 +335,17 @@ Syncing future upstream improvements stays simple:
 git fetch upstream && git checkout superdsh && git rebase upstream/main
 pnpm install --prefer-offline && pnpm run build:plugins
 ```
+
+---
+
+## Beta Community and Feedback
+
+Welcome to join the **SuperDSH Beta Group** on WeChat to report installation, runtime, or plugin issues and share suggestions for future releases. You can also submit feedback anytime via **[GitHub Issues](https://github.com/Mikewang0801/SuperDSH/issues)**.
+
+<div align="center">
+  <img src="docs/assets/superdsh/beta-wechat-group.jpg" width="280" alt="SuperDSH Beta WeChat Group QR Code">
+  <p><sub>Scan with WeChat to join the SuperDSH Beta Group (WeChat group QR codes are valid for 7 days; if expired, please leave a note in GitHub Issues for an updated invite)</sub></p>
+</div>
 
 ---
 
