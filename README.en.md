@@ -161,7 +161,7 @@ Configured cleanly via [packages/bundle/web-app/cordis.patch.yml](packages/bundl
 
 ### 1. Pre-Built Installers & Archives
 
-Download builds for every major OS from **[GitHub Releases](https://github.com/Mikewang0801/SuperDSH/releases)** (latest recommended release: **[v1.1.0](https://github.com/Mikewang0801/SuperDSH/releases/tag/v1.1.0)**):
+Download builds for every major OS from **[GitHub Releases](https://github.com/Mikewang0801/SuperDSH/releases)** (latest recommended release: **[v2026.12.13.1](https://github.com/Mikewang0801/SuperDSH/releases/tag/v2026.12.13.1)**):
 
 | OS | Architecture | Formats | Notes |
 | --- | --- | --- | --- |
@@ -182,11 +182,11 @@ Download builds for every major OS from **[GitHub Releases](https://github.com/M
 #### Windows (64-bit `x64`)
 
 - **Option A: Standard Installer (Recommended)**
-  1. Download `SuperDSH-v1.1.0-win-x64-setup.exe`.
+  1. Download `SuperDSH-v2026.12.13.1-win-x64-setup.exe`.
   2. Double-click to launch the installer. If Windows SmartScreen appears, click **"More info" -> "Run anyway"**.
   3. Complete the setup wizard and launch **`DeepSeek Harness Uncensored`** from the Start Menu or Desktop shortcut.
 - **Option B: Portable Archive (Zero Install)**
-  1. Download `SuperDSH-v1.1.0-win-x64-portable.zip`.
+  1. Download `SuperDSH-v2026.12.13.1-win-x64-portable.zip`.
   2. **Extract the entire archive** to a clean folder (such as `D:\SuperDSH\`; do not run directly inside the ZIP viewer).
   3. Run **`DeepSeek Harness Uncensored.exe`** inside the extracted folder.
 
@@ -207,18 +207,18 @@ Download builds for every major OS from **[GitHub Releases](https://github.com/M
   ```bash
   # x64
   sudo apt update
-  sudo apt install -y ./SuperDSH-v1.1.0-linux-x64.deb
+  sudo apt install -y ./SuperDSH-v2026.12.13.1-linux-x64.deb
 
   # arm64
-  sudo apt install -y ./SuperDSH-v1.1.0-linux-arm64.deb
+  sudo apt install -y ./SuperDSH-v2026.12.13.1-linux-arm64.deb
   ```
 - **Fedora / RHEL / Rocky / openSUSE (`.rpm`, `x64`)**:
   ```bash
-  sudo dnf install -y ./SuperDSH-v1.1.0-linux-x64.rpm
+  sudo dnf install -y ./SuperDSH-v2026.12.13.1-linux-x64.rpm
   ```
 - **Arch / Other Distros / Portable Tarball**:
   ```bash
-  tar -xzf SuperDSH-v1.1.0-linux-x64.tar.gz -C ~/Applications
+  tar -xzf SuperDSH-v2026.12.13.1-linux-x64.tar.gz -C ~/Applications
   cd ~/Applications/deepseek-harness-uncensored*
   ./deepseek-harness-uncensored
   ```
@@ -228,7 +228,7 @@ Download builds for every major OS from **[GitHub Releases](https://github.com/M
 
 For headless servers or source checkouts running the Web workbench with all 6 SuperDSH plugins pre-packed:
 ```bash
-tar -xzf SuperDSH-v1.1.0-plugins-bundle.tar.gz
+tar -xzf SuperDSH-v2026.12.13.1-plugins-bundle.tar.gz
 cd SuperDSH-plugins-bundle
 sha256sum -c SHA256SUMS.txt
 ```
@@ -239,11 +239,11 @@ Inside `tarballs/` are all 6 standalone `.tgz` packages alongside `start-superds
 Download both the installer and `SHA256SUMS.txt` into the same directory:
 - **Windows PowerShell**:
   ```powershell
-  Get-FileHash .\SuperDSH-v1.1.0-win-x64-setup.exe -Algorithm SHA256
+  Get-FileHash .\SuperDSH-v2026.12.13.1-win-x64-setup.exe -Algorithm SHA256
   ```
 - **macOS**:
   ```bash
-  shasum -a 256 SuperDSH-v1.1.0-mac-arm64.dmg
+  shasum -a 256 SuperDSH-v2026.12.13.1-mac-arm64.dmg
   ```
 - **Linux**:
   ```bash
@@ -262,8 +262,8 @@ This repository ships a self-contained multi-OS GitHub Actions release workflow 
 
 - **Option A — Tag Push (Recommended)**:
   ```bash
-  git tag v1.1.0
-  git push origin v1.1.0
+  git tag v2026.12.13.1
+  git push origin v2026.12.13.1
   ```
 - **Option B — Manual Dispatch & Per-Platform Supplement**:
   Open `Actions -> SuperDSH Multi-Platform Release -> Run workflow`, choose your version, draft/prerelease options, and target `platform` (`all`, `windows-and-linux-x64`, `windows`, `linux-x64`, `linux`, or `macos`); when supplementing an existing tag, new artifacts and `SHA256SUMS.txt` entries are merged automatically into that GitHub Release.

@@ -38,6 +38,11 @@ on:
           - macos
         default: all
         required: true
+      replace_tag:
+        description: 'Optional older release tag to delete after publishing'
+        type: string
+        default: ''
+        required: false
 
 concurrency:
   group: superdsh-release-${{ github.ref }}
@@ -315,6 +320,8 @@ jobs:
           TAG: ${{ needs.prepare-meta.outputs.tag }}
           DRAFT: ${{ inputs.draft == true && 'true' || 'false' }}
           PRERELEASE: ${{ inputs.prerelease == true && 'true' || 'false' }}
+          REPLACE_TAG: ${{ inputs.replace_tag || '' }}
+        shell: bash
         run: |
           FLAGS=()
           if [[ "$DRAFT" == "true" ]]; then FLAGS+=(--draft); fi
@@ -328,4 +335,23 @@ jobs:
               --notes-file collected-artifacts/RELEASE_NOTES.md \
               --target "$GITHUB_SHA" \
               "${FLAGS[@]}"
+          fi
+          REPLACE_TAGS=()
+          if [[ -n "$REPLACE_TAG" ]]; then
+            REPLACE_TAGS+=("$REPLACE_TAG")
+          fi
+          git fetch --no-tags origin "refs/tags/${TAG}:refs/tags/${TAG}" 2>/dev/null || true
+          while IFS= read -r old_tag; do
+            old_tag="$(echo "$old_tag" | tr -d '\r' | xargs)"
+            if [[ -n "$old_tag" && "$old_tag" != "$TAG" ]]; then
+              REPLACE_TAGS+=("$old_tag")
+            fi
+          done < <(git for-each-ref --format='%(contents)' "refs/tags/${TAG}" | sed -n 's/^[Ss]upersedes:[[:space:]]*//p')
+          if [[ "$DRAFT" != "true" && "${#REPLACE_TAGS[@]}" -gt 0 ]]; then
+            for old_tag in "${REPLACE_TAGS[@]}"; do
+              if [[ "$old_tag" != "$TAG" ]] && gh release view "$old_tag" >/dev/null 2>&1; then
+                echo "Removing superseded release and tag: ${old_tag}"
+                gh release delete "$old_tag" --yes --cleanup-tag || true
+              fi
+            done
           fi

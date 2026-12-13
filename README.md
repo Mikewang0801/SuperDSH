@@ -161,7 +161,7 @@
 
 ### 1. 预编译安装包下载
 
-前往 **[Releases 页面](https://github.com/Mikewang0801/SuperDSH/releases)**（最新稳定版推荐 **[v1.1.0](https://github.com/Mikewang0801/SuperDSH/releases/tag/v1.1.0)**）获取对应操作系统的分发包：
+前往 **[Releases 页面](https://github.com/Mikewang0801/SuperDSH/releases)**（最新稳定版推荐 **[v2026.12.13.1](https://github.com/Mikewang0801/SuperDSH/releases/tag/v2026.12.13.1)**）获取对应操作系统的分发包：
 
 | 平台 | 架构 | 制品格式 | 适用说明 |
 | --- | --- | --- | --- |
@@ -182,11 +182,11 @@
 #### Windows（64 位 `x64`）
 
 - **方式一：标准安装版（推荐）**
-  1. 下载 `SuperDSH-v1.1.0-win-x64-setup.exe`。
+  1. 下载 `SuperDSH-v2026.12.13.1-win-x64-setup.exe`。
   2. 双击运行安装向导（如弹出 **Windows 已保护你的电脑 / SmartScreen** 蓝色提示框，点击左下角 **“更多信息” -> “仍要运行”**）。
   3. 按向导选择安装路径并完成安装，从桌面快捷方式或开始菜单启动 **`DeepSeek Harness Uncensored`**。
 - **方式二：绿色免安装便携版**
-  1. 下载 `SuperDSH-v1.1.0-win-x64-portable.zip`。
+  1. 下载 `SuperDSH-v2026.12.13.1-win-x64-portable.zip`。
   2. **完整解压**到一个不含过深层级或特殊限制的目录（例如 `D:\SuperDSH\`，请勿在压缩包内直接双击）。
   3. 进入解压目录，双击运行 **`DeepSeek Harness Uncensored.exe`** 即可使用。
 
@@ -207,18 +207,18 @@
   ```bash
   # x64 架构示例
   sudo apt update
-  sudo apt install -y ./SuperDSH-v1.1.0-linux-x64.deb
+  sudo apt install -y ./SuperDSH-v2026.12.13.1-linux-x64.deb
 
   # arm64 架构示例
-  sudo apt install -y ./SuperDSH-v1.1.0-linux-arm64.deb
+  sudo apt install -y ./SuperDSH-v2026.12.13.1-linux-arm64.deb
   ```
 - **Fedora / RHEL / Rocky / openSUSE 等 `.rpm` 系（`x64`）**：
   ```bash
-  sudo dnf install -y ./SuperDSH-v1.1.0-linux-x64.rpm
+  sudo dnf install -y ./SuperDSH-v2026.12.13.1-linux-x64.rpm
   ```
 - **其他发行版（Arch / Manjaro / 免安装便携运行）**：
   ```bash
-  tar -xzf SuperDSH-v1.1.0-linux-x64.tar.gz -C ~/Applications
+  tar -xzf SuperDSH-v2026.12.13.1-linux-x64.tar.gz -C ~/Applications
   cd ~/Applications/deepseek-harness-uncensored*
   ./deepseek-harness-uncensored
   ```
@@ -228,7 +228,7 @@
 
 如果你希望在无桌面环境的服务器或源码工作区里直接启动 Web 工作台并加载全套 6 个 SuperDSH 插件：
 ```bash
-tar -xzf SuperDSH-v1.1.0-plugins-bundle.tar.gz
+tar -xzf SuperDSH-v2026.12.13.1-plugins-bundle.tar.gz
 cd SuperDSH-plugins-bundle
 sha256sum -c SHA256SUMS.txt
 ```
@@ -239,11 +239,11 @@ sha256sum -c SHA256SUMS.txt
 从 Releases 下载安装包与 `SHA256SUMS.txt` 到同一目录后，可使用对应命令核对哈希：
 - **Windows PowerShell**：
   ```powershell
-  Get-FileHash .\SuperDSH-v1.1.0-win-x64-setup.exe -Algorithm SHA256
+  Get-FileHash .\SuperDSH-v2026.12.13.1-win-x64-setup.exe -Algorithm SHA256
   ```
 - **macOS**：
   ```bash
-  shasum -a 256 SuperDSH-v1.1.0-mac-arm64.dmg
+  shasum -a 256 SuperDSH-v2026.12.13.1-mac-arm64.dmg
   ```
 - **Linux**：
   ```bash
@@ -262,8 +262,8 @@ sha256sum -c SHA256SUMS.txt
 
 - **方式 A（推荐，推送版本标签自动打包并发布 Release）**：
   ```bash
-  git tag v1.1.0
-  git push origin v1.1.0
+  git tag v2026.12.13.1
+  git push origin v2026.12.13.1
   ```
 - **方式 B（GitHub 网页端手动点按钮触发或按单平台补包）**：
   打开仓库 `Actions -> SuperDSH Multi-Platform Release -> Run workflow`，支持填写版本号、选择目标平台矩阵（`all` / `windows-and-linux-x64` / `windows` / `linux-x64` / `linux` / `macos`）、是否构建 macOS Intel 以及是否设为草稿；构建完成后自动合并产出全套安装包与 `SHA256SUMS.txt` 校验表并挂载到 Releases。
