@@ -70,6 +70,30 @@ export async function ensureExecutable(file: string, fallbackDirectory: string, 
   return target
 }
 
+/**
+ * Copy a binary out of an ASAR archive into a host-owned directory or prefer its unpacked sibling
+ * on disk so OS process spawn can execute it directly.
+ */
+export async function materializeUnpackedBinary(file: string, fallbackDirectory: string): Promise<string> {
+  const unpacked = file.replace(/([\\/])app\.asar(?=[\\/])/u, '$1app.asar.unpacked')
+  if (unpacked !== file) {
+    try {
+      await access(unpacked, constants.F_OK)
+      return await ensureExecutable(unpacked, fallbackDirectory)
+    } catch { /* Fall through to extract from inside the virtual ASAR file. */ }
+  }
+  if (/[\\/][^\\/]+\.asar[\\/]/u.test(file)) {
+    const target = join(fallbackDirectory, basename(file))
+    await mkdir(fallbackDirectory, { recursive: true })
+    const partial = `${target}.${process.pid}`
+    await copyFile(file, partial)
+    try { await chmod(partial, 0o755) } catch { /* Best effort on Windows. */ }
+    await rename(partial, target)
+    return target
+  }
+  return await ensureExecutable(file, fallbackDirectory)
+}
+
 export async function resolveUv(config: ResolvedConfig, settings: ConnectorSettings): Promise<string | null> {
   const command = settings.uvPath || config.uvPath
   if (!settings.uvPath && config.uvPath === 'uv') {
@@ -80,7 +104,7 @@ export async function resolveUv(config: ResolvedConfig, settings: ConnectorSetti
       const provider = require.resolve('@dataiku/uv/package.json')
       const binaryPackage = createRequire(provider).resolve(`@dataiku/uv-${process.platform}-${process.arch}/package.json`)
       const bundled = join(dirname(binaryPackage), 'bin', process.platform === 'win32' ? 'uv.exe' : 'uv')
-      return await ensureExecutable(bundled, join(config.stateRoot, 'bin'))
+      return await materializeUnpackedBinary(bundled, join(config.stateRoot, 'bin'))
     } catch { /* Missing optional dependency or unsupported platform: try system uv. */ }
   }
   const home = userInfo().homedir

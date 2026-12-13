@@ -292,7 +292,12 @@ export class SourceConnector implements ConnectorProcess {
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (chunk: string) => { this.logs.output(chunk) })
     child.stdin.on('error', () => { if (this.child === child) this.fail(new Error('Connector 输入连接已关闭。')) })
-    child.on('error', () => { if (this.child === child) this.fail(new Error('Connector 进程启动失败，请检查 uv 和源码运行环境。')) })
+    child.on('error', (error: unknown) => {
+      const detail = error instanceof Error ? error.message : String(error)
+      this.diagnostics.log('error', 'connector.spawn_error', { command, error: detail })
+      this.logs.output(`[spawn error] ${command}: ${detail}\n`)
+      if (this.child === child) this.fail(new Error('Connector 进程启动失败，请检查 uv 和源码运行环境。'))
+    })
     child.on('close', (code) => {
       this.closed.add(child)
       this.logs.finish()

@@ -14,10 +14,10 @@ import type { MarketRouteContext, MarketInstallServiceProvider } from './context
  * @returns the disposers of the registered routes.
  */
 export function registerOperationRoutes(context: MarketRouteContext, installProvider: MarketInstallServiceProvider): (() => void)[] {
-  const { ctx, expectedPort, generationController } = context
+  const { ctx, getExpectedPort, generationController } = context
   return [
     ctx.webServer.register({ kind: 'exact', path: ROUTE_OPERATION_PREVIEW, handler: async (req, res) => {
-      if (req.method !== 'POST' || !mutationAllowed(req, expectedPort)) {
+      if (req.method !== 'POST' || !mutationAllowed(req, getExpectedPort())) {
         sendJson(res, 405, { error: 'market package previews require a local same-origin POST' })
         return
       }
@@ -44,7 +44,7 @@ export function registerOperationRoutes(context: MarketRouteContext, installProv
       }
     }}),
     ctx.webServer.register({ kind: 'exact', path: ROUTE_OPERATION_EXECUTE, handler: async (req, res) => {
-      if (req.method !== 'POST' || !mutationAllowed(req, expectedPort)) {
+      if (req.method !== 'POST' || !mutationAllowed(req, getExpectedPort())) {
         sendJson(res, 405, { error: 'market package execution requires a local same-origin POST' })
         return
       }

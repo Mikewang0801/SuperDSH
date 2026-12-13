@@ -23,8 +23,8 @@ export interface MarketDesktopActionsProvider {
 export interface MarketRouteContext {
   readonly ctx: Context
   readonly state: MarketStateStore
-  /** The Web server port that requests must name; undefined before it listens. */
-  readonly expectedPort: number | undefined
+  /** Reads the live Web server port per request (undefined before listen binds). */
+  readonly getExpectedPort: () => number | undefined
   /** Aborted when this registration is disposed; every request in flight observes it. */
   readonly generationController: AbortController
   readonly media: MarketMediaService

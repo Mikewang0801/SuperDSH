@@ -908,4 +908,39 @@ describe('community market Host capability lifecycle', () => {
 
     harness.dispose()
   })
+
+  it('allows authenticated desktop POST mutations without Origin and reads webServer port lazily', async () => {
+    const server = await startMarketServer([])
+    try {
+      const url = new URL(server.baseUrl)
+      const unauthenticated = await fetch(`${server.baseUrl}${marketRoutes.sources}`, {
+        method: 'POST',
+        headers: { host: url.host, 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'add-builtin', key: DSH_1024STORE_KEY }),
+      })
+      expect(unauthenticated.status).toBe(405)
+
+      const forwarded = await fetch(`${server.baseUrl}${marketRoutes.sources}`, {
+        method: 'POST',
+        headers: {
+          host: url.host,
+          cookie: 'dsh-auth-desktop=signed-session-token',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ action: 'add-builtin', key: DSH_1024STORE_KEY }),
+      })
+      expect(forwarded.status).toBe(200)
+      const body = await forwarded.json() as { sources: { builtInProviderKey?: string }[] }
+      expect(body.sources.some(source => source.builtInProviderKey === DSH_1024STORE_KEY)).toBe(true)
+    } finally {
+      await server.close()
+    }
+
+    const lateHarness = createHarness()
+    lateHarness.context.webServer.port = undefined as unknown as number
+    apply(lateHarness.context as never)
+    lateHarness.context.webServer.port = 43_120
+    await expect(lateHarness.request(marketRoutes.state)).resolves.toMatchObject({ status: 200 })
+    lateHarness.dispose()
+  })
 })

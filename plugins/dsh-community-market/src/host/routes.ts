@@ -48,7 +48,6 @@ export function registerMarketRoutes(
   installProvider?: MarketInstallServiceProvider,
   desktopActionsProvider?: MarketDesktopActionsProvider,
 ): () => void {
-  const expectedPort = ctx.webServer.port
   const generationController = new AbortController()
   const store = new PersistentCatalogSourceStore(state)
   const media = createMarketMediaService({
@@ -121,7 +120,7 @@ export function registerMarketRoutes(
   const context: MarketRouteContext = {
     ctx,
     state,
-    expectedPort,
+    getExpectedPort: () => ctx.webServer.port,
     generationController,
     media,
     service,

@@ -328,6 +328,8 @@ ManifestDPIAware true
   !insertmacro InstallerPublishStage 4
   !insertmacro InstallerVerifyRegistration
   !insertmacro dshFinishDirectories
+  Delete "$DESKTOP\DeepSeek Harness Uncensored.lnk"
+  Delete "$SMPROGRAMS\DeepSeek Harness Uncensored.lnk"
   ${If} $RestartStatusJob != ""
   ${AndIf} $RestartStatusJob != 0
     System::Call 'kernel32::CloseHandle(p $RestartStatusJob)'

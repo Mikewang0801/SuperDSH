@@ -85,6 +85,7 @@ export function createElectronBuilderConfig(
     '**/node_modules/@browserbasehq/stagehand/dist/extension/**/*',
     `**/node_modules/@deepseek-ai/libreoffice-kit-${resolvedPlatform}-${resolvedArch}/**/*`,
     '**/node_modules/@agents-anywhere/dsh-bridge-next/lib/bundled-connector/**/*',
+    '**/node_modules/@dataiku/uv-*/bin/**/*',
     // LaunchServices opens the Computer Use helper as an application, so every file of its bundles stays on disk.
     // Both architectures ship: they form one notarized payload whose manifest staging verifies as a whole.
     '**/node_modules/@deepseek-ai/dsh-experimental-cua-macos/native/bin/**/*',
@@ -282,6 +283,9 @@ export function createElectronBuilderConfig(
     },
     linux: {
       executableName: 'deepseek-harness-uncensored',
+      desktop: {
+        Name: 'SuperDSH',
+      },
       syncDesktopName: true,
       icon: fileURLToPath(new URL('../resources/icon.png', import.meta.url)),
       category: 'Development',
@@ -302,7 +306,8 @@ export function createElectronBuilderConfig(
       ],
     },
     nsis: {
-      uninstallDisplayName: '${productName}',
+      shortcutName: 'SuperDSH',
+      uninstallDisplayName: 'SuperDSH',
       installerSidebar: join(buildPaths.root, 'installer-ui', 'uninstaller-sidebar.bmp'),
       uninstallerSidebar: join(buildPaths.root, 'installer-ui', 'uninstaller-sidebar.bmp'),
       include: fileURLToPath(new URL('./installer.nsh', import.meta.url)),

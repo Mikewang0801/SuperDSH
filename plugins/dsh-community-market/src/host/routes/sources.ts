@@ -14,11 +14,11 @@ import type { MarketRouteContext } from './context.js'
  * @returns the disposers of the registered routes.
  */
 export function registerSourceRoutes(context: MarketRouteContext): (() => void)[] {
-  const { ctx, expectedPort, generationController, service, mutateSource, desktopActionsProvider } = context
+  const { ctx, getExpectedPort, generationController, service, mutateSource, desktopActionsProvider } = context
   return [
     ctx.webServer.register({ kind: 'exact', path: ROUTE_STATE, handler: async (_req, res) => {
       if (generationController.signal.aborted) return
-      if (!requestAllowed(_req, expectedPort)) {
+      if (!requestAllowed(_req, getExpectedPort())) {
         sendJson(res, 403, { error: 'market request authority rejected' })
         return
       }
@@ -37,7 +37,7 @@ export function registerSourceRoutes(context: MarketRouteContext): (() => void)[
       }
     }}),
     ctx.webServer.register({ kind: 'exact', path: ROUTE_SOURCES, handler: async (req, res) => {
-      if (req.method !== 'POST' || !mutationAllowed(req, expectedPort)) {
+      if (req.method !== 'POST' || !mutationAllowed(req, getExpectedPort())) {
         sendJson(res, 405, { error: 'source changes require a local same-origin POST' })
         return
       }

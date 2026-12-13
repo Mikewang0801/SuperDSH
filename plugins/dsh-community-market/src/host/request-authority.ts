@@ -12,6 +12,7 @@ export interface MarketRequestContext {
   readonly origin: string | undefined
   readonly host: string | undefined
   readonly secFetchSite?: string | undefined
+  readonly hasAuthCookie?: boolean | undefined
   readonly expectedPort: number
 }
 
@@ -41,7 +42,11 @@ export function marketRequestAllowed(context: MarketRequestContext): boolean {
 
 export function marketMutationAllowed(context: MarketRequestContext): boolean {
   const authority = marketAuthority(context)
-  if (authority === undefined || context.origin === undefined) return false
+  if (authority === undefined) return false
+  // Electron desktop forwards authenticated `dsh-app://app` requests after stripping `Origin` and `Sec-Fetch-Site`.
+  if (context.origin === undefined) {
+    return context.hasAuthCookie === true && context.secFetchSite === undefined
+  }
   try {
     const origin = new URL(context.origin)
     return origin.protocol === 'http:' && origin.host === authority.host && origin.pathname === '/'
@@ -52,11 +57,13 @@ export function marketMutationAllowed(context: MarketRequestContext): boolean {
 
 function requestContext(req: IncomingMessage, expectedPort: number): MarketRequestContext {
   const secFetchSite = req.headers['sec-fetch-site']
+  const cookie = req.headers.cookie
   return {
     remoteAddress: req.socket.remoteAddress,
     origin: req.headers.origin,
     host: req.headers.host,
     ...(typeof secFetchSite === 'string' ? { secFetchSite } : {}),
+    hasAuthCookie: typeof cookie === 'string' && /(?:^|;\s*)dsh-auth-[^=;\s]+=/u.test(cookie),
     expectedPort,
   }
 }

@@ -24,10 +24,10 @@ import type { MarketRouteContext, MarketInstallServiceProvider } from './context
  * @returns the disposers of the registered routes.
  */
 export function registerInstallationRoutes(context: MarketRouteContext, installProvider: MarketInstallServiceProvider): (() => void)[] {
-  const { ctx, expectedPort, generationController, service } = context
+  const { ctx, getExpectedPort, generationController, service } = context
   return [
     ctx.webServer.register({ kind: 'exact', path: ROUTE_INSTALLABLE, handler: async (req, res) => {
-      if (req.method !== 'GET' || !requestAllowed(req, expectedPort)) {
+      if (req.method !== 'GET' || !requestAllowed(req, getExpectedPort())) {
         sendJson(res, 405, { error: 'market installable catalog requires a local GET' })
         return
       }
@@ -110,7 +110,7 @@ export function registerInstallationRoutes(context: MarketRouteContext, installP
       }
     }}),
     ctx.webServer.register({ kind: 'exact', path: ROUTE_INSTALLATIONS, handler: async (req, res) => {
-      if (req.method !== 'GET' || !requestAllowed(req, expectedPort)) {
+      if (req.method !== 'GET' || !requestAllowed(req, getExpectedPort())) {
         sendJson(res, 405, { error: 'market installations require a local GET' })
         return
       }
@@ -132,7 +132,7 @@ export function registerInstallationRoutes(context: MarketRouteContext, installP
       }
     }}),
     ctx.webServer.register({ kind: 'exact', path: ROUTE_INSTALLATION_UPDATE, handler: async (req, res) => {
-      if (req.method !== 'GET' || !requestAllowed(req, expectedPort)) {
+      if (req.method !== 'GET' || !requestAllowed(req, getExpectedPort())) {
         sendJson(res, 405, { error: 'market update checks require a local GET' })
         return
       }
@@ -155,7 +155,7 @@ export function registerInstallationRoutes(context: MarketRouteContext, installP
       }
     }}),
     ctx.webServer.register({ kind: 'exact', path: ROUTE_INSTALLATION_ENABLED, handler: async (req, res) => {
-      if (req.method !== 'POST' || !mutationAllowed(req, expectedPort)) {
+      if (req.method !== 'POST' || !mutationAllowed(req, getExpectedPort())) {
         sendJson(res, 405, { error: 'market plugin toggles require a local same-origin POST' })
         return
       }

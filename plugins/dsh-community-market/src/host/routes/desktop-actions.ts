@@ -13,10 +13,10 @@ import type { MarketRouteContext, MarketDesktopActionsProvider } from './context
  * @returns the disposers of the registered routes.
  */
 export function registerDesktopActionRoutes(context: MarketRouteContext, desktopActionsProvider: MarketDesktopActionsProvider): (() => void)[] {
-  const { ctx, expectedPort, generationController } = context
+  const { ctx, getExpectedPort, generationController } = context
   return [
     ctx.webServer.register({ kind: 'exact', path: ROUTE_OPEN_TERMINAL, handler: async (req, res) => {
-      if (req.method !== 'POST' || !mutationAllowed(req, expectedPort)) {
+      if (req.method !== 'POST' || !mutationAllowed(req, getExpectedPort())) {
         sendJson(res, 405, { error: 'opening DSH Terminal requires a local same-origin POST' })
         return
       }

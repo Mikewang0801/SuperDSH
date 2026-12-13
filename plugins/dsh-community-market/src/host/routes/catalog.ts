@@ -17,10 +17,10 @@ import type { MarketRouteContext } from './context.js'
  * @returns the disposers of the registered routes.
  */
 export function registerCatalogRoutes(context: MarketRouteContext): (() => void)[] {
-  const { ctx, state, expectedPort, generationController, media, service, servedCatalogPreviews, catalogPreviewKey, buildCatalogResponse, persistCatalogResponse } = context
+  const { ctx, state, getExpectedPort, generationController, media, service, servedCatalogPreviews, catalogPreviewKey, buildCatalogResponse, persistCatalogResponse } = context
   return [
     ctx.webServer.register({ kind: 'exact', path: ROUTE_CATALOG, handler: async (req, res) => {
-      if (!requestAllowed(req, expectedPort)) {
+      if (!requestAllowed(req, getExpectedPort())) {
         sendJson(res, 403, { error: 'market request authority rejected' })
         return
       }
@@ -148,7 +148,7 @@ export function registerCatalogRoutes(context: MarketRouteContext): (() => void)
       }
     }}),
     ctx.webServer.register({ kind: 'exact', path: ROUTE_ASSETS, handler: async (req, res) => {
-      if (!requestAllowed(req, expectedPort)) {
+      if (!requestAllowed(req, getExpectedPort())) {
         sendJson(res, 403, { error: 'market request authority rejected' })
         return
       }

@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { execFile } from 'node:child_process'
 import { constants } from 'node:fs'
-import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { ensureExecutable, launchDetached, resolveUv, withPackageIndexes } from '../../src/host/connector/environment.js'
+import { ensureExecutable, launchDetached, materializeUnpackedBinary, resolveUv, withPackageIndexes } from '../../src/host/connector/environment.js'
 import { DEFAULT_CONNECTOR_SETTINGS } from '../../src/contracts/connector.js'
 
 const config = { stateRoot: '/unused', connectorSourceDir: '/unused', uvPath: 'uv', apiBaseUrl: 'https://example.test' }
@@ -68,4 +68,23 @@ test('folder openers launched detached succeed regardless of their exit code', a
   // explorer.exe exits with code 1 after handing the folder to the running shell.
   await launchDetached(process.execPath, ['-e', 'process.exit(1)'])
   await assert.rejects(launchDetached(join(tmpdir(), 'missing-file-manager-binary'), []))
+})
+
+test('materializeUnpackedBinary prefers app.asar.unpacked and copies virtual asar binaries to disk', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'aa-plugin-asar-bin-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const packedDir = join(root, 'resources', 'app.asar', 'bin')
+  const unpackedDir = join(root, 'resources', 'app.asar.unpacked', 'bin')
+  await mkdir(packedDir, { recursive: true })
+  await mkdir(unpackedDir, { recursive: true })
+  const packedFile = join(packedDir, 'uv')
+  const unpackedFile = join(unpackedDir, 'uv')
+  await writeFile(packedFile, '#!/bin/sh\necho packed\n', { mode: 0o755 })
+  await writeFile(unpackedFile, '#!/bin/sh\necho unpacked\n', { mode: 0o755 })
+  assert.equal(await materializeUnpackedBinary(packedFile, join(root, 'fallback')), unpackedFile)
+
+  await rm(unpackedFile)
+  const copied = await materializeUnpackedBinary(packedFile, join(root, 'fallback'))
+  assert.equal(copied, join(root, 'fallback', 'uv'))
+  assert.equal(await readFile(copied, 'utf8'), '#!/bin/sh\necho packed\n')
 })
