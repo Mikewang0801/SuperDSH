@@ -36,8 +36,8 @@ export function registerSourceRoutes(context: MarketRouteContext): (() => void)[
         if (!generationController.signal.aborted && !res.destroyed) sendJson(res, 500, { error: 'market state unavailable' })
       }
     }}),
-    ctx.webServer.register({ kind: 'exact', path: ROUTE_SOURCES, handler: async (req, res) => {
-      if (req.method !== 'POST' || !mutationAllowed(req, getExpectedPort())) {
+    ctx.webServer.register({ kind: 'exact', path: ROUTE_SOURCES, auth: 'required', handler: async (req, res, peer) => {
+      if (req.method !== 'POST' || !mutationAllowed(req, getExpectedPort(), peer)) {
         sendJson(res, 405, { error: 'source changes require a local same-origin POST' })
         return
       }

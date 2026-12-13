@@ -28,5 +28,12 @@ export function directoryInstallerExits(source: string): string
  */
 export function directoryUninstaller(source: string): string
 
+export const WINDOWS_DISPLAY_NAME: 'SuperDSH'
+
+/** Rewrite the two PE display strings without changing executable identity or other resources. */
+export function windowsExecutableResources<T extends { versionStrings?: Readonly<Record<string, string>> }>(
+  opts: T, expectedProductName?: string, displayName?: string,
+): T
+
 /** Install the build-only adapter while retaining signed uninstaller generation. */
 export function installWindowsDirectoryInstaller(): void

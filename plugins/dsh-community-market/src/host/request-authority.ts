@@ -7,12 +7,17 @@ const loopbackAddresses = new BlockList()
 loopbackAddresses.addSubnet('127.0.0.0', 8, 'ipv4')
 loopbackAddresses.addSubnet('::1', 128, 'ipv6')
 
+export interface MarketAuthenticatedPeer {
+  readonly principal?: { readonly kind?: string } | undefined
+}
+
 export interface MarketRequestContext {
   readonly remoteAddress: string | undefined
   readonly origin: string | undefined
   readonly host: string | undefined
   readonly secFetchSite?: string | undefined
-  readonly hasAuthCookie?: boolean | undefined
+  readonly hasDesktopSessionCookie?: boolean | undefined
+  readonly authenticatedOwner?: boolean | undefined
   readonly expectedPort: number
 }
 
@@ -45,7 +50,9 @@ export function marketMutationAllowed(context: MarketRequestContext): boolean {
   if (authority === undefined) return false
   // Electron desktop forwards authenticated `dsh-app://app` requests after stripping `Origin` and `Sec-Fetch-Site`.
   if (context.origin === undefined) {
-    return context.hasAuthCookie === true && context.secFetchSite === undefined
+    return context.authenticatedOwner === true
+      && context.hasDesktopSessionCookie === true
+      && context.secFetchSite === undefined
   }
   try {
     const origin = new URL(context.origin)
@@ -55,7 +62,20 @@ export function marketMutationAllowed(context: MarketRequestContext): boolean {
   }
 }
 
-function requestContext(req: IncomingMessage, expectedPort: number): MarketRequestContext {
+// Only a Desktop request selector; the Host has already verified the credential.
+function hasDesktopSessionCookie(cookie: string | undefined): boolean {
+  if (cookie === undefined) return false
+  let value: string | undefined
+  for (const part of cookie.split(';')) {
+    const equals = part.indexOf('=')
+    if (equals < 0 || part.slice(0, equals).trim() !== 'dsh-desktop-session') continue
+    if (value !== undefined) return false
+    value = part.slice(equals + 1).trim()
+  }
+  return value !== undefined && /^[A-Za-z0-9_-]{43}$/u.test(value)
+}
+
+function requestContext(req: IncomingMessage, expectedPort: number, peer?: MarketAuthenticatedPeer): MarketRequestContext {
   const secFetchSite = req.headers['sec-fetch-site']
   const cookie = req.headers.cookie
   return {
@@ -63,7 +83,8 @@ function requestContext(req: IncomingMessage, expectedPort: number): MarketReque
     origin: req.headers.origin,
     host: req.headers.host,
     ...(typeof secFetchSite === 'string' ? { secFetchSite } : {}),
-    hasAuthCookie: typeof cookie === 'string' && /(?:^|;\s*)dsh-auth-[^=;\s]+=/u.test(cookie),
+    hasDesktopSessionCookie: hasDesktopSessionCookie(cookie),
+    authenticatedOwner: peer?.principal?.kind === 'owner',
     expectedPort,
   }
 }
@@ -72,8 +93,6 @@ export function requestAllowed(req: IncomingMessage, expectedPort: number | unde
   return expectedPort !== undefined && marketRequestAllowed(requestContext(req, expectedPort))
 }
 
-export function mutationAllowed(req: IncomingMessage, expectedPort: number | undefined): boolean {
-  return expectedPort !== undefined && marketMutationAllowed({
-    ...requestContext(req, expectedPort),
-  })
+export function mutationAllowed(req: IncomingMessage, expectedPort: number | undefined, peer?: MarketAuthenticatedPeer): boolean {
+  return expectedPort !== undefined && marketMutationAllowed(requestContext(req, expectedPort, peer))
 }

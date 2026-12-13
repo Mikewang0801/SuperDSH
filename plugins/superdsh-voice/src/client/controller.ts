@@ -1,6 +1,19 @@
 /** Stateful browser controller managing Web Speech dictation, SpeechSynthesis playback, and settings. */
 
+import type { VoiceLocaleKey } from './locales.ts'
 import { DEFAULT_VOICE_SETTINGS, type VoiceMessagePayload, type VoiceRecognitionLang, type VoiceSettings } from '../types.ts'
+
+export const BUILTIN_VOICE_BUNDLE = '@deepseek-ai/dsh-experimental-voice-input-bundle'
+
+export type BuiltinBundleEnableResult =
+  | { readonly ok: true; readonly application: string; readonly detail?: string }
+  | { readonly ok: false; readonly detail: string }
+
+export interface DesktopVoiceBridge {
+  readonly isDesktop?: () => boolean
+  readonly enableBuiltinBundle?: () => Promise<BuiltinBundleEnableResult>
+  readonly openBuiltinSettings?: () => void
+}
 
 const STORAGE_KEY = 'superdsh.voice.settings.v1'
 const RATE_PRESETS = [0.85, 1.05, 1.25, 1.5, 1.75] as const
@@ -80,9 +93,19 @@ export interface VoiceStateSnapshot {
   readonly settings: VoiceSettings
   readonly voices: readonly BrowserVoiceOption[]
   readonly sttSupported: boolean
+  readonly isDesktop: boolean
+  readonly builtinVoiceActive: boolean
+  readonly builtinVoiceActivating: boolean
+  readonly canEnableBuiltinVoice: boolean
+  readonly canOpenBuiltinVoiceSettings: boolean
+  readonly desktopSetupNotice?: { readonly key: VoiceLocaleKey; readonly detail?: string }
   readonly ttsSupported: boolean
   readonly dictation: DictationState
   readonly readAloud: ReadAloudState
+}
+
+function isDesktopEnvironment(): boolean {
+  return typeof window !== 'undefined' && window.location?.protocol === 'dsh-app:'
 }
 
 function getRecognitionConstructor(): SpeechRecognitionCtor | undefined {
@@ -183,11 +206,19 @@ export class VoiceController {
   private chunkCursor = 0
   private disposeVoicesListener: (() => void) | undefined
 
-  constructor() {
+  private disposed = false
+
+  constructor(private readonly bridge?: DesktopVoiceBridge) {
+    const isDesktop = bridge?.isDesktop?.() ?? isDesktopEnvironment()
     this.snapshot = {
       settings: loadVoiceSettings(),
       voices: listBrowserVoices(),
-      sttSupported: getRecognitionConstructor() !== undefined,
+      isDesktop,
+      builtinVoiceActive: false,
+      builtinVoiceActivating: false,
+      canEnableBuiltinVoice: false,
+      canOpenBuiltinVoiceSettings: false,
+      sttSupported: !isDesktop && getRecognitionConstructor() !== undefined,
       ttsSupported: isTtsAvailable(),
       dictation: { phase: 'idle', interimText: '' },
       readAloud: { phase: 'idle', chunkIndex: 0, chunkCount: 0, preview: '' },
@@ -235,7 +266,76 @@ export class VoiceController {
     this.update({ settings: next })
   }
 
+  setBuiltinVoiceActive(active: boolean): void {
+    if (this.disposed || !this.snapshot.isDesktop || this.snapshot.builtinVoiceActive === active) return
+    if (active) this.stopDictation()
+    this.update({
+      builtinVoiceActive: active,
+      sttSupported: active,
+      ...(active ? { builtinVoiceActivating: false, desktopSetupNotice: undefined } : {}),
+    })
+  }
+
+  setCanEnableBuiltinVoice(available: boolean): void {
+    if (!this.disposed) this.update({ canEnableBuiltinVoice: available })
+  }
+
+  setCanOpenBuiltinVoiceSettings(available: boolean): void {
+    if (!this.disposed) this.update({ canOpenBuiltinVoiceSettings: available })
+  }
+
+  private showDesktopSetupNotice(key: VoiceLocaleKey, sessionId?: string, detail?: string): void {
+    this.update({
+      desktopSetupNotice: { key, detail },
+      ...(sessionId === undefined ? {} : {
+        dictation: { phase: 'notice', sessionId, interimText: '', noticeKey: key, noticeDetail: detail },
+      }),
+    })
+  }
+
+  async enableBuiltinVoice(sessionId?: string): Promise<void> {
+    if (this.disposed || !this.snapshot.isDesktop || this.snapshot.builtinVoiceActive || this.snapshot.builtinVoiceActivating) return
+    if (this.bridge?.enableBuiltinBundle === undefined || !this.snapshot.canEnableBuiltinVoice) {
+      this.showDesktopSetupNotice('mic.desktopManualEnable', sessionId)
+      return
+    }
+    this.update({ builtinVoiceActivating: true })
+    this.showDesktopSetupNotice('mic.desktopEnabling', sessionId)
+    try {
+      const result = await this.bridge.enableBuiltinBundle()
+      if (this.disposed || this.snapshot.builtinVoiceActive) return
+      if (!result.ok) this.showDesktopSetupNotice('mic.desktopEnableFailed', sessionId, result.detail)
+      else if (result.application === 'applied') this.showDesktopSetupNotice('mic.desktopEnabled', sessionId)
+      else if (result.application === 'restart-required') this.showDesktopSetupNotice('mic.desktopRestartRequired', sessionId)
+      else this.showDesktopSetupNotice('mic.desktopEnableFailed', sessionId, result.detail ?? result.application)
+    } catch (error) {
+      if (!this.disposed && !this.snapshot.builtinVoiceActive) {
+        this.showDesktopSetupNotice('mic.desktopEnableFailed', sessionId, error instanceof Error ? error.message : String(error))
+      }
+    } finally {
+      if (!this.disposed) this.update({ builtinVoiceActivating: false })
+    }
+  }
+
+  openBuiltinVoiceSettings(): void {
+    this.bridge?.openBuiltinSettings?.()
+  }
+
+  dismissDesktopSetupNotice(): void {
+    this.update({ desktopSetupNotice: undefined })
+  }
+
   toggleDictation(sessionId: string, insertText: (text: string) => boolean): void {
+    if (this.snapshot.isDesktop) {
+      if (!this.snapshot.builtinVoiceActive) {
+        this.update({ dictation: {
+          phase: 'notice', sessionId, interimText: '',
+          noticeKey: this.snapshot.desktopSetupNotice?.key ?? 'mic.desktopNeedsBuiltin',
+          noticeDetail: this.snapshot.desktopSetupNotice?.detail,
+        } })
+      }
+      return
+    }
     if (this.snapshot.dictation.phase === 'listening' && this.snapshot.dictation.sessionId === sessionId) {
       this.stopDictation()
       return
@@ -787,6 +887,7 @@ export class VoiceController {
   }
 
   dispose(): void {
+    this.disposed = true
     this.stopDictation()
     this.stopReadAloud()
     this.messageCache.clear()

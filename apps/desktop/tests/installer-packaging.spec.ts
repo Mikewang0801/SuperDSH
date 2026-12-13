@@ -32,6 +32,7 @@ describe('installer preparation preserves application dependencies', () => {
       platform,
       arch,
     )
+    expect(config.win.icon).toMatch(/resources[\\/]icon-windows\.ico$/u)
     expect(config.linux.desktop).toEqual({ entry: { Name: 'SuperDSH' } })
     const logger = { isEnabled: false } as unknown as Parameters<typeof validateConfiguration>[1]
     await expect(validateConfiguration(config as Parameters<typeof validateConfiguration>[0], logger)).resolves.toBeUndefined()

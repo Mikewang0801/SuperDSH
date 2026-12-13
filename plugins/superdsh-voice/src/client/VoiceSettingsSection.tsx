@@ -15,6 +15,11 @@ export function VoiceSettingsSection({ controller, t }: VoiceSettingsSectionProp
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot)
   const { settings, voices, sttSupported, ttsSupported, readAloud } = snapshot
 
+  const setupNotice = snapshot.desktopSetupNotice
+  const sttStatusLabel = snapshot.isDesktop
+    ? t(snapshot.builtinVoiceActive ? 'settings.status.desktopActive' : 'settings.status.desktopNeedsBuiltin')
+    : t(sttSupported ? 'settings.status.supported' : 'settings.status.unsupported')
+
   const samplePlaying = Boolean(readAloud.isSample)
     && (readAloud.phase === 'playing' || readAloud.phase === 'paused')
   const sampleNotice = readAloud.isSample && readAloud.phase === 'notice'
@@ -29,14 +34,14 @@ export function VoiceSettingsSection({ controller, t }: VoiceSettingsSectionProp
     <div className="sdsh-voice-settings" data-superdsh-voice-settings="">
       <div>
         <h2 style={{ margin: '0 0 6px', fontSize: 16, fontWeight: 600 }}>{t('settings.title')}</h2>
-        <p className="sdsh-voice-settings-desc">{t('settings.subtitle')}</p>
+        <p className="sdsh-voice-settings-desc">{t(snapshot.isDesktop ? 'settings.desktop.subtitle' : 'settings.subtitle')}</p>
       </div>
 
       <div className="sdsh-voice-status-row">
         <div className="sdsh-voice-status-card">
           <span className="sdsh-voice-status-title">{t('settings.status.sttLabel')}</span>
           <span className="sdsh-voice-status-value" data-ok={sttSupported ? 'true' : 'false'}>
-            {sttSupported ? t('settings.status.supported') : t('settings.status.unsupported')}
+            {sttStatusLabel}
           </span>
         </div>
         <div className="sdsh-voice-status-card">
@@ -47,27 +52,55 @@ export function VoiceSettingsSection({ controller, t }: VoiceSettingsSectionProp
         </div>
       </div>
 
-      <div className="sdsh-voice-row">
-        <div className="sdsh-voice-row-copy">
-          <label htmlFor="sdsh-voice-stt-lang" className="sdsh-voice-row-title">
-            {t('settings.recognitionLang.label')}
-          </label>
-          <span className="sdsh-voice-row-hint">{t('settings.recognitionLang.desc')}</span>
+      {snapshot.isDesktop ? (
+        <div className="sdsh-voice-row">
+          <div className="sdsh-voice-row-copy">
+            <span className="sdsh-voice-row-title">{t('settings.desktop.label')}</span>
+            <span className="sdsh-voice-row-hint">{t('settings.desktop.desc')}</span>
+            {setupNotice !== undefined && (
+              <span className="sdsh-voice-row-hint" role="status">
+                {setupNotice.detail === undefined ? t(setupNotice.key) : t(setupNotice.key, { detail: setupNotice.detail })}
+              </span>
+            )}
+          </div>
+          <div className="sdsh-voice-overlay-actions">
+            {!snapshot.builtinVoiceActive && snapshot.canEnableBuiltinVoice
+              && setupNotice?.key !== 'mic.desktopRestartRequired' && setupNotice?.key !== 'mic.desktopEnabled' && (
+              <button type="button" className="sdsh-voice-pill-btn" disabled={snapshot.builtinVoiceActivating}
+                onClick={() => { void controller.enableBuiltinVoice() }}>
+                {t(snapshot.builtinVoiceActivating ? 'mic.desktopEnablingBtn' : 'mic.desktopEnableAction')}
+              </button>
+            )}
+            {snapshot.canOpenBuiltinVoiceSettings && (
+              <button type="button" className="sdsh-voice-pill-btn" onClick={() => { controller.openBuiltinVoiceSettings() }}>
+                {t('mic.desktopOpenSettings')}
+              </button>
+            )}
+          </div>
         </div>
-        <select
-          id="sdsh-voice-stt-lang"
-          className="sdsh-voice-select"
-          value={settings.recognitionLang}
-          onChange={(event) => {
-            controller.updateSettings({ recognitionLang: event.target.value as VoiceRecognitionLang })
-          }}
-        >
-          <option value="auto">{t('settings.recognitionLang.auto')}</option>
-          <option value="zh-CN">{t('settings.recognitionLang.zh')}</option>
-          <option value="en-US">{t('settings.recognitionLang.en')}</option>
-          <option value="ja-JP">{t('settings.recognitionLang.ja')}</option>
-        </select>
-      </div>
+      ) : (
+        <div className="sdsh-voice-row">
+          <div className="sdsh-voice-row-copy">
+            <label htmlFor="sdsh-voice-stt-lang" className="sdsh-voice-row-title">
+              {t('settings.recognitionLang.label')}
+            </label>
+            <span className="sdsh-voice-row-hint">{t('settings.recognitionLang.desc')}</span>
+          </div>
+          <select
+            id="sdsh-voice-stt-lang"
+            className="sdsh-voice-select"
+            value={settings.recognitionLang}
+            onChange={(event) => {
+              controller.updateSettings({ recognitionLang: event.target.value as VoiceRecognitionLang })
+            }}
+          >
+            <option value="auto">{t('settings.recognitionLang.auto')}</option>
+            <option value="zh-CN">{t('settings.recognitionLang.zh')}</option>
+            <option value="en-US">{t('settings.recognitionLang.en')}</option>
+            <option value="ja-JP">{t('settings.recognitionLang.ja')}</option>
+          </select>
+        </div>
+      )}
 
       <div className="sdsh-voice-row">
         <div className="sdsh-voice-row-copy">
@@ -181,7 +214,7 @@ export function VoiceSettingsSection({ controller, t }: VoiceSettingsSectionProp
 
       <div className="sdsh-voice-tip">
         <div className="sdsh-voice-tip-title">{t('settings.tip.title')}</div>
-        <div className="sdsh-voice-tip-body">{t('settings.tip.body')}</div>
+        <div className="sdsh-voice-tip-body">{t(snapshot.isDesktop ? 'settings.desktop.tip' : 'settings.tip.body')}</div>
       </div>
     </div>
   )

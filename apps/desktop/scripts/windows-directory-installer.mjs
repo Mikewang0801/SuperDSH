@@ -9,6 +9,8 @@ import uac from '../../../LICENSES/installer/uac-0.2.4c.json' with { type: 'json
 
 const require = createRequire(import.meta.url)
 const templates = join(dirname(require.resolve('app-builder-lib/package.json')), 'templates/nsis')
+export const WINDOWS_DISPLAY_NAME = 'SuperDSH'
+const resEditPatched = Symbol.for('@deepseek-ai/dsh-desktop/windows-resource-branding')
 const patched = Symbol.for('@deepseek-ai/dsh-desktop/directory-installer')
 
 function replaceOnce(source, before, after) {
@@ -95,10 +97,32 @@ export function directoryInstallerExits(source) {
   return source.replaceAll(/^(\s*)Quit\s*$/gm, '$1!ifndef BUILD_UNINSTALLER\n$1Call dshCleanupDirectories\n$1!endif\n$1Quit')
 }
 
+/** Change Windows display metadata without changing the executable or installed profile identity. */
+export function windowsExecutableResources(opts, expectedProductName = 'DeepSeek Harness Uncensored', displayName = WINDOWS_DISPLAY_NAME) {
+  const strings = opts?.versionStrings
+  if (strings === undefined) return opts
+  const descriptionMatches = strings.FileDescription === expectedProductName
+  const productMatches = strings.ProductName === expectedProductName
+  if (!descriptionMatches && !productMatches) return opts
+  return { ...opts, versionStrings: {
+    ...strings,
+    ...(descriptionMatches ? { FileDescription: displayName } : {}),
+    ...(productMatches ? { ProductName: displayName } : {}),
+  } }
+}
+
 /** Install the build-only NSIS adapter without replacing electron-builder's signed bootstrap path. */
 export function installWindowsDirectoryInstaller() {
   // The package entry initializes the platform classes before their mutually dependent leaves.
   require('app-builder-lib')
+  const resEdit = require('app-builder-lib/out/util/resEdit.js')
+  if (!resEdit[resEditPatched]) {
+    const edit = resEdit.editWindowsResources
+    if (typeof edit !== 'function') throw new Error('Desktop Windows resource editor changed')
+    // WinPackager calls this before signing the main executable.
+    resEdit.editWindowsResources = opts => edit(windowsExecutableResources(opts))
+    resEdit[resEditPatched] = true
+  }
   const { NsisTarget } = require('app-builder-lib/out/targets/nsis/NsisTarget.js')
   const { getPath7za } = require('app-builder-lib/out/toolsets/7zip.js')
   const { getMakeNsisPath, getNsisPluginsPath } = require('app-builder-lib/out/toolsets/windows.js')

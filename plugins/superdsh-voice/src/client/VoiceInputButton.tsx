@@ -11,6 +11,7 @@ export type VoiceInputButtonProps = PropsRuntime<'conversation.input.right'>
 
 export function VoiceInputButton({ sessionId, inputActions, useInput, controller, t }: VoiceInputButtonProps) {
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot)
+  const hidden = snapshot.isDesktop && snapshot.builtinVoiceActive
   const locked = useInput(state => state.phase === 'adjudicating' || state.phase === 'submitting' || state.phase === 'sending')
   const listening = snapshot.dictation.phase === 'listening' && snapshot.dictation.sessionId === sessionId
 
@@ -27,6 +28,7 @@ export function VoiceInputButton({ sessionId, inputActions, useInput, controller
   }, [controller, sessionId])
 
   useEffect(() => {
+    if (hidden) return
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyV') {
         const target = event.target as HTMLElement | null
@@ -42,9 +44,10 @@ export function VoiceInputButton({ sessionId, inputActions, useInput, controller
     return () => {
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [controller, listening])
+  }, [controller, hidden, listening])
 
-  const label = listening ? t('mic.stop') : t('mic.start')
+  if (hidden) return null
+  const label = snapshot.isDesktop ? t('mic.desktopStart') : listening ? t('mic.stop') : t('mic.start')
 
   return (
     <button

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { expect, it } from 'vitest'
-import { directoryInstallerExits, directoryInstallerShortcuts, directoryInstallSection, directoryUninstaller } from '../scripts/windows-directory-installer.mjs'
+import { directoryInstallerExits, directoryInstallerShortcuts, directoryInstallSection, directoryUninstaller, installWindowsDirectoryInstaller, windowsExecutableResources } from '../scripts/windows-directory-installer.mjs'
 
 const require = createRequire(import.meta.url)
 const section = readFileSync(join(dirname(require.resolve('app-builder-lib/package.json')),
@@ -68,3 +68,37 @@ it.each(['!include installer.nsh', '!insertmacro setLinkVars', '!insertmacro ins
     expect(() => directoryInstallSection(`${section}\n${point}`)).toThrow('Desktop NSIS template changed')
   },
 )
+
+
+it('rewrites only the Windows executable display metadata', () => {
+  const oldName = 'DeepSeek Harness Uncensored'
+  const original = {
+    file: `${oldName}.exe`,
+    fileVersion: '2026.12.13.1',
+    productVersion: '2026.12.13.1',
+    iconPath: 'icon-windows.ico',
+    requestedExecutionLevel: 'asInvoker',
+    versionStrings: {
+      FileDescription: oldName, ProductName: oldName, InternalName: oldName, OriginalFilename: '',
+      CompanyName: 'Mikewang0801', LegalCopyright: `Copyright ${oldName}`,
+    },
+  }
+  expect(windowsExecutableResources(original)).toEqual({
+    ...original, versionStrings: { ...original.versionStrings, FileDescription: 'SuperDSH', ProductName: 'SuperDSH' },
+  })
+  expect(original.versionStrings.ProductName).toBe(oldName)
+  const unrelated = { ...original, versionStrings: { FileDescription: 'Other', ProductName: 'Other' } }
+  expect(windowsExecutableResources(unrelated)).toBe(unrelated)
+})
+
+it('installs the executable resource adapter once and parses the shipped ICO', () => {
+  const editor = require('app-builder-lib/out/util/resEdit.js')
+  installWindowsDirectoryInstaller()
+  const adapted = editor.editWindowsResources
+  expect(typeof adapted).toBe('function')
+  installWindowsDirectoryInstaller()
+  expect(editor.editWindowsResources).toBe(adapted)
+  const builderRequire = createRequire(require.resolve('app-builder-lib/package.json'))
+  const { Data } = builderRequire('resedit')
+  expect(Data.IconFile.from(readFileSync(new URL('../resources/icon-windows.ico', import.meta.url))).icons).toHaveLength(7)
+})

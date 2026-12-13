@@ -271,7 +271,22 @@ jobs:
       - package-linux
       - package-macos-arm64
       - package-macos-x64
-    if: always() && (needs.package-plugins-bundle.result == 'success' || needs.package-windows-x64.result == 'success' || needs.package-linux.result == 'success' || needs.package-macos-arm64.result == 'success' || needs.package-macos-x64.result == 'success')
+    # Tag builds replace the complete release; manual dispatches may skip unselected targets.
+    if: >-
+      always() && needs.prepare-meta.result == 'success' && (
+        (startsWith(github.ref, 'refs/tags/v') && needs.package-plugins-bundle.result == 'success'
+        && needs.package-windows-x64.result == 'success'
+        && needs.package-linux.result == 'success'
+        && needs.package-macos-arm64.result == 'success'
+        && needs.package-macos-x64.result == 'success')
+        || (github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/v')
+          && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+          && (needs.package-plugins-bundle.result == 'success'
+          || needs.package-windows-x64.result == 'success'
+          || needs.package-linux.result == 'success'
+          || needs.package-macos-arm64.result == 'success'
+          || needs.package-macos-x64.result == 'success'))
+      )
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -289,6 +304,24 @@ jobs:
         shell: bash
         run: |
           cd collected-artifacts
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            required_suffixes=(
+              plugins-bundle.tar.gz
+              win-x64-setup.exe win-x64-portable.zip
+              linux-x64.deb linux-x64.rpm linux-x64.tar.gz
+              linux-arm64.deb linux-arm64.tar.gz
+              mac-arm64.dmg mac-arm64.zip mac-x64.dmg mac-x64.zip
+            )
+            incomplete=0
+            for suffix in "${required_suffixes[@]}"; do
+              file="SuperDSH-${TAG}-${suffix}"
+              if [[ ! -f "$file" || ! -s "$file" ]]; then
+                printf 'Missing or empty release artifact: %s\n' "$file" >&2
+                incomplete=1
+              fi
+            done
+            if (( incomplete )); then exit 1; fi
+          fi
           sha256sum * > NEW_SUMS.txt
           if [[ "$PLATFORM" != "all" ]] && gh release view "$TAG" >/dev/null 2>&1; then
             gh release download "$TAG" -p SHA256SUMS.txt -O OLD_SUMS.txt 2>/dev/null || true

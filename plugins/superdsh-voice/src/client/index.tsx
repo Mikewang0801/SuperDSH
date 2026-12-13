@@ -7,7 +7,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { VoiceController } from './controller.ts'
+import { BUILTIN_VOICE_BUNDLE, VoiceController } from './controller.ts'
 import { en, zh, type VoiceLocaleKey } from './locales.ts'
 import { ReadAloudButton } from './ReadAloudButton.tsx'
 import { ensureVoiceStyles } from './styles.ts'
@@ -42,8 +42,53 @@ function VoiceSettingsNavIcon({ size }: PropsRuntime<'settings.section.icon'>) {
   )
 }
 
+interface PluginManager {
+  setBundleEnabled(name: string, enabled: boolean): Promise<
+    | { ok: true; value: { application: string; error?: { diagnostic?: string; code?: string } } }
+    | { ok: false; error: { message: string } }
+  >
+}
+
+interface PluginNavigation {
+  openBundle(name: string): void
+}
+
 export function apply(ctx: ClientContext): void {
-  const controller = new VoiceController()
+  let pluginManager: PluginManager | undefined
+  const controller = new VoiceController({
+    enableBuiltinBundle: async () => {
+      if (pluginManager === undefined) return { ok: false, detail: 'Plugin manager unavailable' }
+      const result = await pluginManager.setBundleEnabled(BUILTIN_VOICE_BUNDLE, true)
+      return result.ok
+        ? { ok: true, application: result.value.application, detail: result.value.error?.diagnostic ?? result.value.error?.code }
+        : { ok: false, detail: result.error.message }
+    },
+    openBuiltinSettings: () => { (ctx.get('pluginNavigation') as PluginNavigation | undefined)?.openBundle(BUILTIN_VOICE_BUNDLE) },
+  })
+  if (controller.getSnapshot().isDesktop) {
+    ctx.inject(['remote.speech'], scope => {
+      scope.effect(() => {
+        controller.setBuiltinVoiceActive(true)
+        return () => { controller.setBuiltinVoiceActive(false) }
+      }, 'superdsh-voice: builtin speech')
+    })
+    ctx.inject(['remote.pluginManager'], scope => {
+      scope.effect(() => {
+        pluginManager = (scope.get('remote') as { pluginManager?: PluginManager } | undefined)?.pluginManager
+        controller.setCanEnableBuiltinVoice(pluginManager !== undefined)
+        return () => {
+          pluginManager = undefined
+          controller.setCanEnableBuiltinVoice(false)
+        }
+      }, 'superdsh-voice: plugin manager')
+    })
+    ctx.inject(['pluginNavigation'], scope => {
+      scope.effect(() => {
+        controller.setCanOpenBuiltinVoiceSettings(true)
+        return () => { controller.setCanOpenBuiltinVoiceSettings(false) }
+      }, 'superdsh-voice: plugin navigation')
+    })
+  }
   const t = ctx.locale.bind(NS)
 
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'superdsh-voice: dictionaries')

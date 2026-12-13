@@ -154,8 +154,8 @@ export function registerInstallationRoutes(context: MarketRouteContext, installP
         stopWatching()
       }
     }}),
-    ctx.webServer.register({ kind: 'exact', path: ROUTE_INSTALLATION_ENABLED, handler: async (req, res) => {
-      if (req.method !== 'POST' || !mutationAllowed(req, getExpectedPort())) {
+    ctx.webServer.register({ kind: 'exact', path: ROUTE_INSTALLATION_ENABLED, auth: 'required', handler: async (req, res, peer) => {
+      if (req.method !== 'POST' || !mutationAllowed(req, getExpectedPort(), peer)) {
         sendJson(res, 405, { error: 'market plugin toggles require a local same-origin POST' })
         return
       }

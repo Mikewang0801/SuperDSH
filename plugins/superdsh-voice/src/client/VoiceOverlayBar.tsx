@@ -59,6 +59,18 @@ export function VoiceOverlayBar({ sessionId, inputActions, controller, t }: Voic
               </button>
             ) : (
               <>
+                {snapshot.isDesktop && !snapshot.builtinVoiceActive && snapshot.canEnableBuiltinVoice
+                  && dictation.noticeKey !== 'mic.desktopRestartRequired' && dictation.noticeKey !== 'mic.desktopEnabled' && (
+                  <button type="button" className="sdsh-voice-pill-btn" disabled={snapshot.builtinVoiceActivating}
+                    onClick={() => { void controller.enableBuiltinVoice(sessionId) }}>
+                    {t(snapshot.builtinVoiceActivating ? 'mic.desktopEnablingBtn' : 'mic.desktopEnableAction')}
+                  </button>
+                )}
+                {snapshot.isDesktop && !snapshot.builtinVoiceActive && snapshot.canOpenBuiltinVoiceSettings && (
+                  <button type="button" className="sdsh-voice-pill-btn" onClick={() => { controller.openBuiltinVoiceSettings() }}>
+                    {t('mic.desktopOpenSettings')}
+                  </button>
+                )}
                 {dictation.pendingText !== undefined && dictation.pendingText !== '' && (
                   <button
                     type="button"

@@ -1,8 +1,10 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
+import WebServer from '@deepseek-ai/dsh-host-webserver'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const assetRef = 'mktimg_0123456789abcdefghijklmnopqrstuv'
@@ -33,7 +35,7 @@ import {
 } from '../src/adapters/dshfind.js'
 import { MemoryMarketStateStore, type MarketStateStore } from '../src/catalog/state-store.js'
 import type { CatalogSourceManifest, LocalSourceRecord } from '../src/contracts/index.js'
-import { marketRoutes, registerMarketRoutes } from '../src/host/routes.js'
+import { marketMutationAllowed, marketRoutes, registerMarketRoutes } from '../src/host/routes.js'
 import { apply, inject as marketInject } from '../src/index.js'
 import { restrictedHttpClient } from '../src/network/restricted-http.js'
 
@@ -909,33 +911,90 @@ describe('community market Host capability lifecycle', () => {
     harness.dispose()
   })
 
-  it('allows authenticated desktop POST mutations without Origin and reads webServer port lazily', async () => {
+  it('rejects originless requests without an admitted peer', async () => {
     const server = await startMarketServer([])
     try {
-      const url = new URL(server.baseUrl)
-      const unauthenticated = await fetch(`${server.baseUrl}${marketRoutes.sources}`, {
-        method: 'POST',
-        headers: { host: url.host, 'content-type': 'application/json' },
-        body: JSON.stringify({ action: 'add-builtin', key: DSH_1024STORE_KEY }),
-      })
-      expect(unauthenticated.status).toBe(405)
-
-      const forwarded = await fetch(`${server.baseUrl}${marketRoutes.sources}`, {
-        method: 'POST',
-        headers: {
-          host: url.host,
-          cookie: 'dsh-auth-desktop=signed-session-token',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ action: 'add-builtin', key: DSH_1024STORE_KEY }),
-      })
-      expect(forwarded.status).toBe(200)
-      const body = await forwarded.json() as { sources: { builtInProviderKey?: string }[] }
-      expect(body.sources.some(source => source.builtInProviderKey === DSH_1024STORE_KEY)).toBe(true)
+      const token = randomBytes(32).toString('base64url')
+      for (const cookie of [undefined, `dsh-auth-desktop=${token}`, `dsh-desktop-session=${token}`]) {
+        const response = await fetch(`${server.baseUrl}${marketRoutes.sources}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...(cookie === undefined ? {} : { cookie }) },
+          body: JSON.stringify({ action: 'add-builtin', key: DSH_1024STORE_KEY }),
+        })
+        expect(response.status).toBe(405)
+        await response.body?.cancel()
+      }
     } finally {
       await server.close()
     }
+  })
 
+  it('checks loopback authority and owner admission independently', () => {
+    const local = { remoteAddress: '127.0.0.1', host: '127.0.0.1:43120', expectedPort: 43_120, origin: undefined }
+    const desktop = { ...local, hasDesktopSessionCookie: true, authenticatedOwner: true }
+    expect(marketMutationAllowed(desktop)).toBe(true)
+    for (const changes of [
+      { authenticatedOwner: undefined }, { authenticatedOwner: false }, { hasDesktopSessionCookie: false },
+      { secFetchSite: 'same-site' }, { secFetchSite: 'cross-site' }, { host: 'localhost:43120' },
+      { host: '127.0.0.1:43121' }, { remoteAddress: '192.0.2.1' },
+    ]) expect(marketMutationAllowed({ ...desktop, ...changes })).toBe(false)
+    expect(marketMutationAllowed({ ...local, origin: 'http://127.0.0.1:43120' })).toBe(true)
+  })
+
+  it('admits authorized desktop POST requests before applying market validation', async () => {
+    const ctx = new Context()
+    const secret = randomBytes(32).toString('base64url')
+    const cookie = `dsh-desktop-session=${secret}`
+    const otherCookie = `dsh-desktop-session=${randomBytes(32).toString('base64url')}`
+    const signal = new AbortController().signal
+    let kind = 'owner'
+    try {
+      await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
+      const stop = ctx.on('webserver/authorize', (request) => {
+        const header = request.headers instanceof Headers ? request.headers.get('cookie') : request.headers.cookie
+        const values = typeof header === 'string'
+          ? header.split(';').map(part => part.trim()).filter(part => part.startsWith('dsh-desktop-session=')) : []
+        const supplied = values[0]?.slice('dsh-desktop-session='.length) ?? ''
+        if (values.length !== 1 || !/^[A-Za-z0-9_-]{43}$/u.test(supplied)
+          || !timingSafeEqual(Buffer.from(supplied), Buffer.from(secret))) return { kind: 'deny', status: 401 }
+        return { kind: 'allow', peer: { principal: { kind }, signal } as never }
+      })
+      const disposeRoutes = registerMarketRoutes(ctx, new MemoryMarketStateStore({ sources: [] }), { get: () => undefined })
+      try {
+        const origin = `http://127.0.0.1:${ctx.webServer.port}`
+        const post = (path: string, headers: Record<string, string>, body: object = {}) => fetch(`${origin}${path}`, {
+          method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body),
+        })
+        const expectStatus = async (result: Promise<Response>, status: number) => {
+          const response = await result
+          expect(response.status).toBe(status)
+          await response.body?.cancel()
+        }
+        for (const headers of [{}, { cookie: otherCookie }, { cookie: 'dsh-desktop-session=invalid' }, { cookie: `${cookie}; ${cookie}` }]) {
+          await expectStatus(post(marketRoutes.sources, headers as Record<string, string>), 401)
+          await expectStatus(post(marketRoutes.operationPreview, headers as Record<string, string>), 401)
+        }
+        for (const site of ['same-site', 'cross-site']) {
+          await expectStatus(post(marketRoutes.sources, { cookie, 'sec-fetch-site': site }), 405)
+        }
+        const added = await post(marketRoutes.sources, { cookie }, { action: 'add-builtin', key: DSH_1024STORE_KEY })
+        expect(added.status).toBe(200)
+        const body = await added.json() as { sources: { builtInProviderKey?: string }[] }
+        expect(body.sources.some(source => source.builtInProviderKey === DSH_1024STORE_KEY)).toBe(true)
+        await expectStatus(post(marketRoutes.operationPreview, { cookie }), 400)
+        await expectStatus(post(marketRoutes.installationEnabled, { cookie }), 400)
+        kind = 'guest'
+        await expectStatus(post(marketRoutes.operationPreview, { cookie }), 405)
+      } finally {
+        disposeRoutes()
+        stop()
+      }
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('reads the webServer port lazily', async () => {
     const lateHarness = createHarness()
     lateHarness.context.webServer.port = undefined as unknown as number
     apply(lateHarness.context as never)
