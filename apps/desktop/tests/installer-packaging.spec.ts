@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { readFileSync } from 'node:fs'
 import { Arch, Platform } from 'electron-builder'
 import { AppInfo, Packager } from 'app-builder-lib'
+import { validateConfiguration } from 'app-builder-lib/out/util/config/config.js'
 import { expandMacro } from 'app-builder-lib/out/util/macroExpander.js'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -18,6 +19,23 @@ vi.mock('node:fs/promises', async importOriginal => ({
 }))
 
 describe('installer preparation preserves application dependencies', () => {
+  it.each([
+    ['win32', 'x64'],
+    ['linux', 'x64'],
+    ['linux', 'arm64'],
+    ['darwin', 'arm64'],
+    ['darwin', 'x64'],
+  ] as const)('passes electron-builder schema validation for %s/%s', async (platform, arch) => {
+    const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
+    const config = createElectronBuilderConfig(
+      { DSH_DESKTOP_UNSIGNED: '1', DSH_DESKTOP_TARGET_PLATFORM: platform, DSH_DESKTOP_TARGET_ARCH: arch },
+      platform,
+      arch,
+    )
+    expect(config.linux.desktop).toEqual({ entry: { Name: 'SuperDSH' } })
+    const logger = { isEnabled: false } as unknown as Parameters<typeof validateConfiguration>[1]
+    await expect(validateConfiguration(config as Parameters<typeof validateConfiguration>[0], logger)).resolves.toBeUndefined()
+  })
   it.each(['com.deepseek.harness', 'com.deepseek.dsh', 'COM.DeepSeek.DSH'])('refuses the official installer identity %s', async (appId) => {
     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
     expect(() => createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: appId, DSH_DESKTOP_UNSIGNED: '1' }, 'win32', 'x64'))

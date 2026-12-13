@@ -284,7 +284,9 @@ export function createElectronBuilderConfig(
     linux: {
       executableName: 'deepseek-harness-uncensored',
       desktop: {
-        Name: 'SuperDSH',
+        entry: {
+          Name: 'SuperDSH',
+        },
       },
       syncDesktopName: true,
       icon: fileURLToPath(new URL('../resources/icon.png', import.meta.url)),
