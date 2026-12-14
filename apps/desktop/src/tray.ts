@@ -14,6 +14,7 @@ export interface DesktopTrayOptions {
   /** Request quit through the same confirmation as every other quit entry. */
   readonly quit: () => void
   readonly openSession?: (sessionId: DesktopSessionItem['sessionId']) => void
+  readonly whatsNew?: () => void
   readonly repository?: () => void
 }
 
@@ -46,6 +47,7 @@ export class DesktopTray {
         submenu: this.sessions.map(item => ({ label: (item.title || messages.untitledConversation).replace(/&/gu, '&&').replace(/[\r\n\t]/gu, ' '),
           click: () => { this.options.openSession?.(item.sessionId) } })),
       }]),
+      ...(this.options.whatsNew === undefined ? [] : [{ label: messages.whatsNewMenu, click: this.options.whatsNew }]),
       ...(this.options.repository === undefined ? [] : [{ label: messages.aboutRepository, click: this.options.repository }]),
       { type: 'separator' },
       { label: messages.quitApplication, click: () => { this.options.quit() } },

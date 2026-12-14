@@ -1,12 +1,15 @@
 /** Git command bounds, snapshot recovery, and diff failure reporting. */
 import { chmod, mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
-import { GitRunner, blobText, diffTrees, ignoredPaths, locateGitWorkspace, snapshotTree, treeBlob } from '../src/git.ts'
+import { GitRunner, blobText, diffTrees, ignoredPaths, locateGitWorkspace, snapshotGitDirectory, snapshotTree, treeBlob } from '../src/git.ts'
 import { TurnRecorder } from '../src/recorder.ts'
-import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { git, scratchDir, startTurn, toolCall } from './support.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -26,11 +29,22 @@ async function runner(limits = { timeoutMs: 30_000, outputMaxBytes: 1024 * 1024 
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(LocalSubprocessRuntime)
   return { ctx, git: new GitRunner(ctx.subprocess, await ctx.subprocess.resolveExecutable(executable).catch(() => executable), limits) }
 }
 
 const signal = new AbortController().signal
+
+it.each(['sha1', 'sha256'] as const)('resolves %s snapshot metadata for external Git in packaged and ordinary installations', (format) => {
+  const root = join(process.cwd(), 'resources')
+  const scope = join('dsh', 'node_modules', '@deepseek-ai', 'dsh-workspace-changes')
+  for (const location of ['app.asar', 'app.asar.unpacked', 'ordinary']) {
+    const url = pathToFileURL(join(root, location, scope, 'lib', 'index.js'))
+    const physical = location === 'app.asar' ? 'app.asar.unpacked' : location
+    expect(snapshotGitDirectory(url.href, format)).toBe(join(root, physical, scope, 'snapshot-metadata', format, '/'))
+  }
+})
 
 describe('GitRunner', () => {
   it('ignores ambient indexed Git configuration after the credential scrub', async () => {
@@ -195,7 +209,7 @@ describe('TurnRecorder', () => {
   it('stays silent when disposed while git work is pending, and warns on failures otherwise', async () => {
     const cwd = await scratchDir('dsh-recorder-', cleanups)
     const { ctx, git: runnerGit } = await runner()
-    const session = ctx.sessions.create(brandString<SessionId>('recorder'), { meta: { cwd } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('recorder'), meta: { cwd } })
     const warnings: string[] = []
     let release!: (runner: GitRunner | null) => void
     const gate = new Promise<GitRunner | null>((resolve) => { release = resolve })
@@ -227,13 +241,13 @@ describe('TurnRecorder', () => {
       git: Promise.resolve(runnerGit), tempRoot, maxFiles: 10, maxFileBytes: 1024, diffTimeoutMs: 100,
       warn: (m: string) => { throw new Error(m) },
     }
-    const plain = new TurnRecorder(ctx.sessions.create(brandString<SessionId>('plain'), { meta: { cwd: tempRoot } }), tempRoot, env)
+    const plain = new TurnRecorder(await createLiveSession(ctx, { id: brandString<SessionId>('plain'), meta: { cwd: tempRoot } }), tempRoot, env)
     plain.start(1)
     await plain.settled()
     await plain.dispose()
     const cwd = await scratchDir('dsh-recorder-repo-', cleanups)
     git(cwd, 'init', '-q', '-b', 'main')
-    const repo = new TurnRecorder(ctx.sessions.create(brandString<SessionId>('repo'), { meta: { cwd } }), cwd, env)
+    const repo = new TurnRecorder(await createLiveSession(ctx, { id: brandString<SessionId>('repo'), meta: { cwd } }), cwd, env)
     repo.start(1)
     await repo.settled()
     const [objects, ...others] = (await readdir(tempRoot)).filter(entry => entry.startsWith('dsh-workspace-changes-'))
@@ -251,7 +265,7 @@ describe('TurnRecorder', () => {
     const tempRoot = join(cwd, 'tmp')
     await mkdir(tempRoot)
     const { ctx, git: runnerGit } = await runner()
-    const session = ctx.sessions.create(brandString<SessionId>('tmp-in-tree'), { meta: { cwd } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('tmp-in-tree'), meta: { cwd } })
     const env = {
       git: Promise.resolve(runnerGit), tempRoot, maxFiles: 10, maxFileBytes: 1024, diffTimeoutMs: 100,
       warn: (m: string) => { throw new Error(m) },

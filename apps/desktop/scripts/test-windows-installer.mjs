@@ -1,5 +1,6 @@
 /** Builds an isolated native payload through the production NSIS configuration and exercises its UI. */
 import { displayProductVersion } from '@deepseek-ai/dsh-product-version/bootstrap'
+import { createElectronBuilderConfig } from './electron-builder-config.mjs'
 import { readInstallerLocales, renderInstallerStrings } from './installer-locales.mjs'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -25,7 +26,7 @@ const id = guid.replaceAll('-', '')
 const productName = `Harness Installer Test ${id.slice(0, 8)}`
 // Scoped like the shipped package so Electron user data nests under a scope directory; the scope is unique per run.
 const packageName = `@harness-installer-test-${id.slice(0, 8)}/app-${id}`
-const version = '2026.1124.3'
+const version = '2026.1207.0'
 const displayVersion = displayProductVersion(version)
 const uninstallOnly = process.argv.includes('--uninstall-only')
 const silentOnly = process.argv.includes('--silent-only')
@@ -55,7 +56,6 @@ try {
   Object.assign(process.env, {
     DSH_DESKTOP_APP_ID: `com.deepseek.harness.installertest.n${id}`,
     DSH_DESKTOP_TARGET_PLATFORM: 'win32', DSH_DESKTOP_TARGET_ARCH: 'x64',
-    DSH_DESKTOP_BUILD_VERSION: version,
     DSH_DESKTOP_UNSIGNED: '1', CSC_IDENTITY_AUTO_DISCOVERY: 'false', ELECTRON_BUILDER_7Z_FILTER: 'BCJ',
     DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: signingEnvironment.DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN
       ?? 'https://test.example.com',
@@ -63,7 +63,6 @@ try {
       ?? JSON.stringify({ allowedAuthOrigins: ['https://login.example.com'] }),
     ...signingRun ? { DSH_DESKTOP_PACKAGING_RUN_DIR: signingRun.directory } : {},
   })
-  const { createElectronBuilderConfig } = await import('../electron-builder.config.mjs')
   const childOptions = { env: scrubWindowsSigningEnvironment(process.env), windowsHide: true, maxBuffer: 8 * 1024 * 1024 }
   await execute('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
     join(appRoot, 'scripts', 'prepare-windows-installer.ps1'), '-OutputDirectory', join(output, 'ui'), '-CompileProgressOnly'], childOptions)
@@ -93,8 +92,16 @@ try {
       for (const theme of ['light', 'dark']) {
         const brand = theme === 'dark' ? 'brand-dark-2x.bmp' : 'brand-2x.bmp'
         const prefix = theme === 'dark' ? 'INSTALLER_DARK_CONTROL' : 'INSTALLER_CONTROL'
-        const result = await execute(renderTest, [join(output, 'ui', brand), String(dpi), theme,
-          captionColor(`${prefix}_HOVER`), captionColor(`${prefix}_PRESSED`)], childOptions)
+        const args = [join(output, 'ui', brand), String(dpi), theme,
+          captionColor(`${prefix}_HOVER`), captionColor(`${prefix}_PRESSED`),
+          join(output, 'ui', 'tile-story.png'), '12', '72', 'Explore the Unknown, More Freely']
+        let result
+        try {
+          result = await execute(renderTest, args, childOptions)
+        } catch (error) {
+          // A native failure reports its own diagnostics; keep them with the combination that failed.
+          throw new Error(`render-test ${dpi} ${theme} failed:\n${error.stdout ?? ''}\n${error.stderr ?? ''}`, { cause: error })
+        }
         renderResults.push(result.stdout)
       }
     }
@@ -131,7 +138,7 @@ SectionEnd
   }
   for (const locale of readInstallerLocales()) {
     const language = locale.id
-    const config = createElectronBuilderConfig()
+    const config = createElectronBuilderConfig(process.env, 'win32', 'x64', payload, version)
     if (sign) {
       config.win.forceCodeSigning = true
       config.win.signtoolOptions.sign = sign
@@ -151,11 +158,18 @@ SectionEnd
         beforeBuild: undefined, afterPack: undefined, afterSign: undefined, artifactBuildCompleted: undefined },
     })
     if (process.argv.includes('--compile-only')) continue
-    const result = await execute('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
-      join(appRoot, 'tests', uninstallOnly ? 'windows-uninstall-smoke.ps1' : 'windows-installer-smoke.ps1'),
-      '-Installer', join(languageOutput, 'installer-test.exe'),
+    const smoke = uninstallOnly ? 'windows-uninstall-smoke.ps1' : 'windows-installer-smoke.ps1'
+    const smokeArguments = ['-Installer', join(languageOutput, 'installer-test.exe'),
       '-ProductName', productName, '-RegistryKey', guid, '-OutputDirectory', languageOutput,
-      '-Language', language, ...uninstallOnly ? ['-PackageName', packageName, '-Version', displayVersion, ...silentOnly ? ['-SilentOnly'] : []] : []], childOptions)
+      '-Language', language, ...uninstallOnly ? ['-PackageName', packageName, '-Version', displayVersion, ...silentOnly ? ['-SilentOnly'] : []] : []]
+    let result
+    try {
+      result = await execute('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+        join(appRoot, 'tests', smoke), ...smokeArguments], childOptions)
+    } catch (error) {
+      // The smoke scripts report progress on stdout and the failure on stderr; keep both with the error.
+      throw new Error(`${smoke} failed:\n${error.stdout ?? ''}\n${error.stderr ?? ''}`, { cause: error })
+    }
     process.stdout.write(`${language}\n${result.stdout}`)
   }
   succeeded = true

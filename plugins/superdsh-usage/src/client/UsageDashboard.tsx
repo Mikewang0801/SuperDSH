@@ -1,6 +1,6 @@
 /** Kettu-inspired Token usage analytics main panel. */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {
@@ -30,7 +30,14 @@ import type { UsageLocaleKey } from './locales.ts'
 
 export type UsageDashboardPageProps = PropsRuntime<'main'>
   & PropsLocale<'superdsh-usage'>
-  & { readonly readLocale?: () => string }
+  & {
+    readonly readLocale?: () => string
+    readonly readBalanceCostHidden?: () => boolean
+    readonly subscribeBalanceCostHidden?: (listener: () => void) => () => void
+  }
+
+const noopSubscribe = () => () => {}
+const readFalse = () => false
 
 const RANGES: readonly { readonly id: UsageRange; readonly key: UsageLocaleKey }[] = [
   { id: 'today', key: 'rangeToday' },
@@ -88,12 +95,27 @@ function localizeKind(kind: string, t: (key: UsageLocaleKey) => string): string 
   }
 }
 
-export function UsageDashboardPage({ t, readLocale }: UsageDashboardPageProps) {
+export function UsageDashboardPage({
+  t,
+  readLocale,
+  readBalanceCostHidden,
+  subscribeBalanceCostHidden,
+}: UsageDashboardPageProps) {
   const activeLocale = readLocale?.() ?? (typeof navigator !== 'undefined' ? navigator.language : 'zh')
   const zhLocale = isZhLocale(activeLocale)
 
+  const balanceCostHidden = useSyncExternalStore(
+    subscribeBalanceCostHidden ?? noopSubscribe,
+    readBalanceCostHidden ?? readFalse,
+    readBalanceCostHidden ?? readFalse,
+  )
+  const [manualHideCost, setManualHideCost] = useState(false)
+  const costHidden = balanceCostHidden || manualHideCost
+
   const [range, setRange] = useState<UsageRange>('7d')
   const [metric, setMetric] = useState<UsageMetric>('tokens')
+  const effectiveMetric: UsageMetric = costHidden && metric === 'cost' ? 'tokens' : metric
+  const visibleMetrics = costHidden ? METRICS.filter(item => item.id !== 'cost') : METRICS
   const [mode, setMode] = useState<string>('all')
   const [dimension, setDimension] = useState<UsageBreakdownDimension>('model')
   const [expandedRows, setExpandedRows] = useState(false)
@@ -203,18 +225,31 @@ export function UsageDashboardPage({ t, readLocale }: UsageDashboardPageProps) {
             </button>
 
             <div className="sdshUsageSegGroup" role="group" aria-label="Metric">
-              {METRICS.map(item => (
+              {visibleMetrics.map(item => (
                 <button
                   key={item.id}
                   type="button"
-                  className={`sdshUsageSegBtn ${metric === item.id ? 'sdshUsageSegBtnActive' : ''}`}
-                  aria-pressed={metric === item.id}
+                  className={`sdshUsageSegBtn ${effectiveMetric === item.id ? 'sdshUsageSegBtnActive' : ''}`}
+                  aria-pressed={effectiveMetric === item.id}
                   onClick={() => { setMetric(item.id) }}
                 >
                   {t(item.key)}
                 </button>
               ))}
             </div>
+
+            {!balanceCostHidden
+              ? (
+                <button
+                  type="button"
+                  className={`sdshUsageActionBtn ${manualHideCost ? 'sdshUsageSegBtnActive' : ''}`}
+                  aria-pressed={manualHideCost}
+                  onClick={() => { setManualHideCost(prev => !prev) }}
+                >
+                  {manualHideCost ? t('showCost') : t('hideCost')}
+                </button>
+              )
+              : null}
 
             <div className="sdshUsageSegGroup" role="group" aria-label="Range">
               {RANGES.map(item => (
@@ -241,7 +276,11 @@ export function UsageDashboardPage({ t, readLocale }: UsageDashboardPageProps) {
               disabled={data === null || data.records.length === 0}
               onClick={() => {
                 if (data !== null) {
-                  triggerDownload(`superdsh-usage-${range}.json`, 'application/json;charset=utf-8', buildExportJson(data))
+                  triggerDownload(
+                    `superdsh-usage-${range}.json`,
+                    'application/json;charset=utf-8',
+                    buildExportJson(data, { hideCost: costHidden }),
+                  )
                 }
               }}
             >
@@ -254,7 +293,11 @@ export function UsageDashboardPage({ t, readLocale }: UsageDashboardPageProps) {
               disabled={data === null || data.records.length === 0}
               onClick={() => {
                 if (data !== null) {
-                  triggerDownload(`superdsh-usage-${range}.csv`, 'text/csv;charset=utf-8', formatRecordsCsv(data.records))
+                  triggerDownload(
+                    `superdsh-usage-${range}.csv`,
+                    'text/csv;charset=utf-8',
+                    formatRecordsCsv(data.records, { hideCost: costHidden }),
+                  )
                 }
               }}
             >
@@ -347,31 +390,39 @@ export function UsageDashboardPage({ t, readLocale }: UsageDashboardPageProps) {
                       </div>
                       <div className="sdshUsageKpiMain">
                         <span className="sdshUsageKpiValue">
-                          {data.summary.pricedRequests > 0
-                            ? formatCurrencyCny(data.summary.estimatedCostCny, unpricedLabel)
-                            : unpricedLabel}
+                          {costHidden
+                            ? t('costHiddenValue')
+                            : data.summary.pricedRequests > 0
+                              ? formatCurrencyCny(data.summary.estimatedCostCny, unpricedLabel)
+                              : unpricedLabel}
                         </span>
-                        <MiniSparkline values={data.summary.sparklines.cost} color="#10b981" />
+                        <MiniSparkline values={costHidden ? [] : data.summary.sparklines.cost} color="#10b981" />
                       </div>
                       <div className="sdshUsageKpiSub">
-                        {renderDelta(data.summary.deltas.costPct)}
-                        <span>
-                          {data.summary.avgCostPerRequestCny !== null
-                            ? t('perRequestAvg', {
-                              avg: formatCurrencyCny(data.summary.avgCostPerRequestCny, unpricedLabel),
-                            })
-                            : unpricedLabel}
-                        </span>
-                        {data.summary.unpricedRequests > 0
-                          ? (
-                            <span>
-                              {t('unpricedRequestsHint', {
-                                count: String(data.summary.unpricedRequests),
-                                tokens: formatCompactNumber(data.summary.unpricedTokens, zhLocale),
-                              })}
-                            </span>
-                          )
-                          : null}
+                        {costHidden
+                          ? <span>{balanceCostHidden ? t('costHiddenByBalance') : t('costHiddenHint')}</span>
+                          : (
+                            <>
+                              {renderDelta(data.summary.deltas.costPct)}
+                              <span>
+                                {data.summary.avgCostPerRequestCny !== null
+                                  ? t('perRequestAvg', {
+                                    avg: formatCurrencyCny(data.summary.avgCostPerRequestCny, unpricedLabel),
+                                  })
+                                  : unpricedLabel}
+                              </span>
+                              {data.summary.unpricedRequests > 0
+                                ? (
+                                  <span>
+                                    {t('unpricedRequestsHint', {
+                                      count: String(data.summary.unpricedRequests),
+                                      tokens: formatCompactNumber(data.summary.unpricedTokens, zhLocale),
+                                    })}
+                                  </span>
+                                )
+                                : null}
+                            </>
+                          )}
                       </div>
                     </div>
 
@@ -394,7 +445,9 @@ export function UsageDashboardPage({ t, readLocale }: UsageDashboardPageProps) {
                       <div className="sdshUsageKpiSub">
                         <span className="sdshUsageDeltaPos">
                           {t('cacheSaved', {
-                            amount: formatCurrencyCny(data.summary.cacheSavedCny, unpricedLabel),
+                            amount: costHidden
+                              ? t('costHiddenValue')
+                              : formatCurrencyCny(data.summary.cacheSavedCny, unpricedLabel),
                           })}
                         </span>
                         <span>
@@ -417,9 +470,9 @@ export function UsageDashboardPage({ t, readLocale }: UsageDashboardPageProps) {
                             <span>
                               {group.key === '__other__' ? t('otherModels') : group.label}{' '}
                               {formatCompactNumber(
-                                metric === 'requests'
+                                effectiveMetric === 'requests'
                                   ? group.totalRequests
-                                  : metric === 'cost'
+                                  : effectiveMetric === 'cost'
                                     ? group.totalCostCny
                                     : group.totalTokens,
                                 zhLocale,
@@ -432,7 +485,7 @@ export function UsageDashboardPage({ t, readLocale }: UsageDashboardPageProps) {
 
                     <HourlyStackedChart
                       hourly={data.hourly}
-                      metric={metric}
+                      metric={effectiveMetric}
                       zhLocale={zhLocale}
                       nowLabel={t('nowMarker')}
                       unpricedLabel={unpricedLabel}
@@ -454,10 +507,10 @@ export function UsageDashboardPage({ t, readLocale }: UsageDashboardPageProps) {
                       </span>
                       <span>
                         {t('avgPerActiveHour', {
-                          avg: metric === 'cost'
+                          avg: effectiveMetric === 'cost'
                             ? formatCurrencyCny(data.hourly.avgPerActiveHourCostCny, unpricedLabel)
                             : formatCompactNumber(
-                              metric === 'requests'
+                              effectiveMetric === 'requests'
                                 ? data.hourly.avgPerActiveHourRequests
                                 : data.hourly.avgPerActiveHourTokens,
                               zhLocale,
@@ -496,7 +549,7 @@ export function UsageDashboardPage({ t, readLocale }: UsageDashboardPageProps) {
                       <BreakdownDonutChart
                         rows={rows}
                         totalLabel={formatCompactNumber(data.summary.totalTokens, zhLocale)}
-                        subLabel={data.summary.pricedRequests > 0
+                        subLabel={!costHidden && data.summary.pricedRequests > 0
                           ? t('donutEstPrefix', {
                             amount: formatCurrencyCny(data.summary.estimatedCostCny, unpricedLabel),
                           })
@@ -508,8 +561,8 @@ export function UsageDashboardPage({ t, readLocale }: UsageDashboardPageProps) {
                           <thead>
                             <tr>
                               <th>{t('colItem')}</th>
-                              <th>{metric === 'requests' ? t('metricRequests') : t('colTokens')}</th>
-                              <th>{t('colCost')}</th>
+                              <th>{effectiveMetric === 'requests' ? t('metricRequests') : t('colTokens')}</th>
+                              {!costHidden ? <th>{t('colCost')}</th> : null}
                               <th>{t('colShare')}</th>
                             </tr>
                           </thead>
@@ -529,13 +582,17 @@ export function UsageDashboardPage({ t, readLocale }: UsageDashboardPageProps) {
                                     </span>
                                   </td>
                                   <td>
-                                    {metric === 'requests'
+                                    {effectiveMetric === 'requests'
                                       ? row.requests.toLocaleString(zhLocale ? 'zh-CN' : 'en-US')
                                       : formatCompactNumber(row.tokens, zhLocale)}
                                   </td>
-                                  <td className={row.costCny === null ? 'sdshUsageMuted' : undefined}>
-                                    {formatCurrencyCny(row.costCny, unpricedLabel)}
-                                  </td>
+                                  {!costHidden
+                                    ? (
+                                      <td className={row.costCny === null ? 'sdshUsageMuted' : undefined}>
+                                        {formatCurrencyCny(row.costCny, unpricedLabel)}
+                                      </td>
+                                    )
+                                    : null}
                                   <td className="sdshUsageMuted">{formatPercent(row.sharePct)}</td>
                                 </tr>
                               )

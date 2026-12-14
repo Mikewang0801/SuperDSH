@@ -143,6 +143,9 @@
 .card[data-agent-preset-id='security'] { --mode-fill: var(--dsw-mode-security-fill); }
 .card[data-agent-preset-id='reverse'] { --mode-fill: var(--dsw-mode-reverse-fill); }
 .card[data-agent-preset-id='writing'] { --mode-fill: var(--dsw-mode-writing-fill); }
+.card[data-agent-preset-id='research'] { --mode-fill: var(--dsw-mode-research-fill); }
+.card[data-agent-preset-id='review'] { --mode-fill: var(--dsw-mode-review-fill); }
+.card[data-agent-preset-id='chat'] { --mode-fill: var(--dsw-mode-chat-fill); }
 
 
 @media (hover: hover) {
@@ -554,3 +557,6 @@
 :global(body[data-ds-dark-theme]) .card[data-agent-preset-id='security'] { --mode-icon: var(--dsw-mode-security-accent-dark); }
 :global(body[data-ds-dark-theme]) .card[data-agent-preset-id='reverse'] { --mode-icon: var(--dsw-mode-reverse-accent-dark); }
 :global(body[data-ds-dark-theme]) .card[data-agent-preset-id='writing'] { --mode-icon: var(--dsw-mode-writing-accent-dark); }
+:global(body[data-ds-dark-theme]) .card[data-agent-preset-id='research'] { --mode-icon: var(--dsw-mode-research-accent-dark); }
+:global(body[data-ds-dark-theme]) .card[data-agent-preset-id='review'] { --mode-icon: var(--dsw-mode-review-accent-dark); }
+:global(body[data-ds-dark-theme]) .card[data-agent-preset-id='chat'] { --mode-icon: var(--dsw-mode-chat-accent-dark); }

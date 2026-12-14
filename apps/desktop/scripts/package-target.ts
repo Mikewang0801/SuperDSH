@@ -348,12 +348,12 @@ function runPnpm(
  * @param environment - Release settings, which name the bucket automatic numbering reads.
  * @returns The product version, the requested version, or the next free index for today.
  */
-async function resolveRequestedBuildVersion(
+export async function resolveRequestedBuildVersion(
   invocation: DesktopPackageInvocation,
   productVersion: string,
   environment: NodeJS.ProcessEnv,
 ): Promise<string> {
-  const requested = invocation.requestedBuildVersion
+  const requested = invocation.requestedBuildVersion ?? (environment[DESKTOP_BUILD_VERSION_ENV]?.trim() || undefined)
   if (requested === undefined && parseCalendarVersion(productVersion) === undefined) return productVersion
   if (requested !== undefined && requested !== AUTOMATIC_BUILD_VERSION) return validateDesktopBuildVersion(requested, productVersion)
   const paths = desktopTargetBuildPaths(invocation.target.name, environment)
@@ -527,6 +527,19 @@ export async function packageTarget(
     try { await execute(args, env, cwd) }
     catch (error) { preparationFailure ??= { error }; throw error }
   }
+  if (target.platform === 'win32') {
+    await packagingStep(run?.directory, 'windows:cua-helper', async () => {
+      const provider = 'packages/experimental/cua-windows'
+      const output = join(REPOSITORY_ROOT, provider, 'native/bin', `win-${target.arch}`)
+      try {
+        rmSync(output, { recursive: true, force: true })
+      } catch (cause) {
+        throw new Error(`desktop package: cannot clear ${output}; stop any running dsh-cua-windows.exe and retry`, { cause })
+      }
+      const script = `build:native:${target.arch}`
+      await executePreparation(['--dir', provider, 'run', script], buildEnv, REPOSITORY_ROOT)
+    })
+  }
   const pack = async (): Promise<void> => {
     await executePreparation([
       ...(invocation.unsigned
@@ -649,6 +662,7 @@ export async function packageTarget(
     // whose renderer never reaches the shell still passes them. Install the
     // artifact in a disposable Windows Sandbox and require a usable window.
     if (target.platform === 'win32' && !invocation.directory && !invocation.skipAcceptance) {
+      if (!run) throw new Error('desktop package: sandbox acceptance requires a supervised run')
       const sandbox = join(environment.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsSandbox.exe')
       if (!existsSync(sandbox)) {
         recordPackagingEvent(run.directory, { type: 'windows-sandbox-acceptance', status: 'skipped',

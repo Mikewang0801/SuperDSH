@@ -34,7 +34,7 @@ describe('shipped runtime entries', () => {
   it('reports a package that shipped src without its declared entry', () => {
     const root = runtimeWith({ main: 'lib/index.js' }, 'src/index.ts')
     expect(missingDeclaredEntries(root)).toEqual([{ name: 'sample', entry: 'lib/index.js' }])
-    expect(() => verifyDeclaredEntries(root)).toThrow(/sample -> lib\/index\.js/u)
+    expect(() => { verifyDeclaredEntries(root) }).toThrow(/sample -> lib\/index\.js/u)
   })
 
   it('reads the default condition of the root export', () => {
@@ -47,8 +47,21 @@ describe('shipped runtime entries', () => {
     expect(missingDeclaredEntries(runtimeWith({ exports: { './package.json': './package.json' } }, undefined))).toEqual([])
   })
 
+  it('checks both fetch implementations and rejects a directory in place of a module', () => {
+    const manifest = { exports: { '.': { node: './lib/node.js', default: './lib/browser.js' } } }
+    const root = runtimeWith(manifest, 'lib/browser.js')
+    expect(missingDeclaredEntries(root)).toEqual([{ name: 'sample', entry: './lib/node.js' }])
+    const node = join(root, 'node_modules', '@deepseek-ai', 'sample', 'lib/node.js')
+    writeFileSync(node, 'export {}\n')
+    expect(missingDeclaredEntries(root)).toEqual([])
+    unlinkSync(node)
+    mkdirSync(node)
+    expect(missingDeclaredEntries(root)).toEqual([{ name: 'sample', entry: './lib/node.js' }])
+    expect(missingDeclaredEntries(runtimeWith(manifest, 'lib/node.js'))).toEqual([{ name: 'sample', entry: './lib/browser.js' }])
+  })
+
   it('rejects a runtime that omits the entire Seep package', () => {
-    expect(() => verifyDeclaredEntries(runtimeWith({ main: 'index.js' }, 'index.js'))).toThrow(/Seep: .*directory/u)
+    expect(() => { verifyDeclaredEntries(runtimeWith({ main: 'index.js' }, 'index.js')) }).toThrow(/Seep: .*directory/u)
   })
 })
 
@@ -64,7 +77,21 @@ describe('shipped Seep reference text', () => {
   }
 
   it('accepts the pinned corpus, licenses and entry skill', () => {
-    expect(() => verifyDeclaredEntries(staged().root)).not.toThrow()
+    expect(() => { verifyDeclaredEntries(staged().root) }).not.toThrow()
+  })
+
+  it('rejects the excluded article even when it appears in both locks', () => {
+    const { root, pkg } = staged()
+    const reference = join(root, 'packages', 'skill', 'seep-knowledge')
+    mkdirSync(reference, { recursive: true })
+    const lock = JSON.parse(readFileSync(join(pkg, 'seep-knowledge.lock.json'), 'utf8')) as {
+      files: Record<string, { local: string; sha256: string }>
+    }
+    const path = 'kb/ctf-website/techniques/24-database/03-nosql-injection.md'
+    lock.files[`Tool/mcp/Tool/reverselab/${path}`] = { local: `assets/${path}`, sha256: '0'.repeat(64) }
+    for (const dir of [reference, pkg]) writeFileSync(join(dir, 'seep-knowledge.lock.json'), JSON.stringify(lock))
+    copyFileSync(resolve(seepSource, '../../../product.json'), join(root, 'product.json'))
+    expect(() => verifySeepKnowledgeAssets(pkg, root)).toThrow('invalid source lock entry')
   })
 
   it.each([
@@ -80,7 +107,7 @@ describe('shipped Seep reference text', () => {
       mkdirSync(join(path, '..'), { recursive: true })
       writeFileSync(path, 'fixture')
     }
-    expect(() => verifyDeclaredEntries(root)).toThrow(relative)
+    expect(() => { verifyDeclaredEntries(root) }).toThrow(relative)
   })
 
   it('rejects a replacement lock even if it describes the altered file', () => {
@@ -91,19 +118,19 @@ describe('shipped Seep reference text', () => {
     writeFileSync(join(pkg, entry.local), '')
     entry.sha256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
     writeFileSync(lockPath, JSON.stringify(lock))
-    expect(() => verifyDeclaredEntries(root)).toThrow('package lock differs from the source lock')
+    expect(() => { verifyDeclaredEntries(root) }).toThrow('package lock differs from the source lock')
   })
 
   it('rejects a linked directory under the packaged assets', () => {
     const { root, pkg } = staged()
     symlinkSync(join(pkg, 'lib'), join(pkg, 'assets', 'linked'), process.platform === 'win32' ? 'junction' : 'dir')
-    expect(() => verifyDeclaredEntries(root)).toThrow('unexpected asset assets/linked')
+    expect(() => { verifyDeclaredEntries(root) }).toThrow('unexpected asset assets/linked')
   })
 
   it('requires a runtime entry even when the package drops its declaration', () => {
     const { root, pkg } = staged()
     writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-skill-seep-knowledge' }))
-    expect(() => verifyDeclaredEntries(root)).toThrow('must declare and ship lib/index.js')
+    expect(() => { verifyDeclaredEntries(root) }).toThrow('must declare and ship lib/index.js')
   })
 
   it('compares the reference lock with the article counts shown by the product', () => {

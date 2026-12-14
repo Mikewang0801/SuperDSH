@@ -35,7 +35,7 @@ describe('installer preparation preserves application dependencies', () => {
     expect(config.win.icon).toMatch(/resources[\\/]icon-windows\.ico$/u)
     expect(config.linux.desktop).toEqual({ entry: { Name: 'SuperDSH' } })
     const logger = { isEnabled: false } as unknown as Parameters<typeof validateConfiguration>[1]
-    await expect(validateConfiguration(config as Parameters<typeof validateConfiguration>[0], logger)).resolves.toBeUndefined()
+    await expect(validateConfiguration(config as unknown as Parameters<typeof validateConfiguration>[0], logger)).resolves.toBeUndefined()
   })
   it.each(['com.deepseek.harness', 'com.deepseek.dsh', 'COM.DeepSeek.DSH'])('refuses the official installer identity %s', async (appId) => {
     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
@@ -54,6 +54,13 @@ describe('installer preparation preserves application dependencies', () => {
     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
     const config = createElectronBuilderConfig({ DSH_DESKTOP_UNSIGNED: '1' }, platform, 'x64')
     expect(config.asarUnpack).toContain('**/node_modules/@browserbasehq/stagehand/dist/extension/**/*')
+  })
+  it.each(['win32', 'darwin', 'linux'] as const)('unpacks both native helpers and the Linux runtime on %s', async (platform) => {
+    const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
+    const { asarUnpack } = createElectronBuilderConfig({ DSH_DESKTOP_UNSIGNED: '1' }, platform, 'x64')
+    expect(asarUnpack).toContain('**/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/**/*')
+    expect(asarUnpack).toContain('**/node_modules/@deepseek-ai/dsh-cua-macos/native/bin/**/*')
+    expect(asarUnpack.includes('**/dsh/**/*')).toBe(platform === 'linux')
   })
   it.each(['win32', 'darwin'] as const)('requires the independent product signing configuration on %s', async (platform) => {
     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')

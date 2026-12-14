@@ -1,6 +1,6 @@
 /** API key field: an editable draft, or a saved key shown read-only until its replace action. */
 import { useState } from 'react'
-import type { InputHTMLAttributes, ReactNode } from 'react'
+import type { InputHTMLAttributes, ReactNode, Ref } from 'react'
 import { IconEditOutlineRegular, IconTrashOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { en } from './locales.ts'
 import styles from './ModelsSection.module.css'
@@ -28,6 +28,8 @@ interface ApiKeyInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>,
   readonly invalid?: boolean
   /** Section copy, including the same reveal labels as SecretText. */
   readonly t: (key: keyof typeof en) => string
+  /** Optional ref forwarded to the underlying editable input element. */
+  readonly inputRef?: Ref<HTMLInputElement>
 }
 
 /**
@@ -38,7 +40,7 @@ interface ApiKeyInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>,
  * @param props - current draft, saved-key state, input attributes, and translated control labels.
  * @returns the read-only row, or a password input with an optional reveal button.
  */
-export function ApiKeyInput({ value, saved, invalid = false, t, ...props }: ApiKeyInputProps): ReactNode {
+export function ApiKeyInput({ value, saved, invalid = false, t, inputRef, ...props }: ApiKeyInputProps): ReactNode {
   // `returned` is the read-only row reached with Enter: its replace button takes the focus the input held.
   const [mode, setMode] = useState<'readOnly' | 'editing' | 'returned'>('readOnly')
   const [revealedValue, setRevealedValue] = useState<string | undefined>()
@@ -99,6 +101,7 @@ export function ApiKeyInput({ value, saved, invalid = false, t, ...props }: ApiK
     >
       <input
         {...props}
+        ref={inputRef}
         className={`${styles['input']} ${canReveal ? styles['keyInputFilled'] : ''}`}
         type={revealed ? 'text' : 'password'}
         autoComplete="new-password"

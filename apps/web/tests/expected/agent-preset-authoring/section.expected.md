@@ -3,7 +3,7 @@
   - navigation:
     - button "通用"
     - button "模型"
-    - button "额度"
+    - button "远程连接"
     - button "模式"
     - button "插件"
   - button "打开配置文件"
@@ -34,12 +34,17 @@
   - text: 允许已有会话切换模式
   - paragraph: 默认关闭，重启后自动关闭。新对话始终可以选择模式，已有对话仅在空闲时允许切换。
   - switch "允许已有会话切换模式"
+  - text: 新对话的缺省模式 决定新对话以哪个模式开始。继承档位取最近一次有自己消息的对话；空白会话、子智能体会话与派生会话都不算。
+  - button "始终缺省"
   - heading "模式配置" [level=3]
   - paragraph: 在这里配置某个模式的资料与选项，不会切换当前对话的模式。
-  - button "可配置的模式": 网安
-  - region "网安":
-    - button "管理此模式的记忆"
+  - tablist "可配置的模式":
+    - tab "网安" [selected]
+    - tab "逆向"
+    - tab "写作"
+  - tabpanel "网安":
     - text: 工作区 尚未选择工作区
+    - button "管理此模式的记忆"
     - button "选择工作区…"
     - button "重新读取" [disabled]
     - paragraph: 模式资料保存在工作区里。选择工作区后，这里会显示它已有的案件与写作资料。
@@ -74,15 +79,16 @@
       - list:
         - listitem: 网页抓取 完整捕获
         - listitem: 命令与持久终端 已转发，HTTPS 正文保持加密
-        - listitem: 桌面侧栏与新启动浏览器 已转发，HTTPS 正文保持加密
-        - listitem: MCP 工具与资源 已转发，HTTPS 正文保持加密
+        - listitem: 桌面侧栏浏览器 已转发，HTTPS 正文保持加密
+        - listitem: MCP 工具与资源 按会话分流
         - listitem: 外部委派 已转发，HTTPS 正文保持加密
         - listitem: 应用模型与控制请求 不经过代理
-      - paragraph: 支持桌面浏览器侧栏，以及 Playwright MCP、Chrome DevTools MCP 和 Stagehand 的 launch 模式。桌面标签在代理或模式变化后重新连接；Web 内嵌页面及外部浏览器附加连接不在范围内，实验浏览器需重建会话。
-      - paragraph: Streamable HTTP 调用经独立代理，stdio 服务接收代理环境变量。启动发现使用应用路由。
+      - paragraph: 支持桌面浏览器侧栏，桌面标签在代理或模式变化后重新连接。独立代理对网安会话生效期间，Playwright MCP、Chrome DevTools MCP 和 Stagehand 不会启动浏览器并拒绝其调用，因为它们的浏览器无法使用会话代理。Web 内嵌页面不在范围内。
+      - paragraph: 网安会话的 MCP 工具与资源使用独立 HTTP 连接。stdio 服务器会收到代理变量，实际转发取决于服务器是否支持。启动发现沿用应用网络。
       - paragraph: 支持此功能的 ACP、Codex、Claude Code 和 DSH SDK 插件将父会话代理设置传给新进程，实际路由取决于子进程是否遵守。
       - heading "已捕获流量" [level=4]
       - text: 保留 0 / 0 条，正文共 0B。
+      - paragraph: 记录按实际传输原样保存请求头、URL 与正文，包括其中的凭据；导出内容使用相同的字节。
       - button "刷新"
       - button "暂停采集"
       - button "清理记录"
@@ -94,7 +100,8 @@
       - heading "目标保护" [level=3]
       - paragraph: 为受控工具和网络入口配置生产保护与测试例外。
       - button "刷新"
-      - status: 加载可选目标保护配置后，即可在此编辑规则
+      - paragraph: 目标保护已关闭。开启后，命令、终端、MCP、浏览器、程序化工具调用和动态 Host 插件会受限。首次开启时所有规则默认关闭，再次开启会恢复已保存的规则。
+      - button "开启目标保护"
     - region "准入审计":
       - heading "准入审计" [level=3]
       - paragraph: 查看最近最多 100 条执行前判定，任务结果可在对应对话中查看。

@@ -34,6 +34,9 @@
 .security { --mode-fill: var(--dsw-mode-security-fill); }
 .reverse { --mode-fill: var(--dsw-mode-reverse-fill); }
 .writing { --mode-fill: var(--dsw-mode-writing-fill); }
+.research { --mode-fill: var(--dsw-mode-research-fill); }
+.review { --mode-fill: var(--dsw-mode-review-fill); }
+.chat { --mode-fill: var(--dsw-mode-chat-fill); }
 .neutral { --mode-fill: var(--dsw-mode-neutral-fill); }
 
 button.card {

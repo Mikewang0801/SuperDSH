@@ -45,10 +45,25 @@ body {
   --dsw-mode-writing-accent-dark: #facc15;
   --dsw-mode-writing-press: #854d0e;
   --dsw-mode-writing-press-dark: #ca8a04;
+  --dsw-mode-research-accent: #4f46e5;
+  --dsw-mode-research-accent-dark: #818cf8;
+  --dsw-mode-research-press: #4338ca;
+  --dsw-mode-research-press-dark: #6366f1;
+  --dsw-mode-review-accent: #0f766e;
+  --dsw-mode-review-accent-dark: #2dd4bf;
+  --dsw-mode-review-press: #115e59;
+  --dsw-mode-review-press-dark: #14b8a6;
+  --dsw-mode-chat-accent: #be185d;
+  --dsw-mode-chat-accent-dark: #f472b6;
+  --dsw-mode-chat-press: #9d174d;
+  --dsw-mode-chat-press-dark: #ec4899;
   --dsw-mode-standard-fill: var(--dsw-mode-standard-accent);
   --dsw-mode-security-fill: var(--dsw-mode-security-accent);
   --dsw-mode-reverse-fill: var(--dsw-mode-reverse-accent);
   --dsw-mode-writing-fill: var(--dsw-mode-writing-accent);
+  --dsw-mode-research-fill: var(--dsw-mode-research-accent);
+  --dsw-mode-review-fill: var(--dsw-mode-review-accent);
+  --dsw-mode-chat-fill: var(--dsw-mode-chat-accent);
   --dsw-mode-neutral-fill: #4b5563;
   --dsw-mode-label-ink: #ffffff;
   --dsh-font-family-text-default: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',

@@ -15,7 +15,7 @@ import {
   assertFixtureInventory, captureStableAria, compareOrRefreshGolden,
   launchWebScaffold, seedSession, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { newEnglishPage, saveFailureShot } from './support.ts'
+import { newEnglishPage, saveFailureShot, sessionPanelToggle, showSessionPanel } from './support.ts'
 
 const FIXTURE = fileURLToPath(new URL('../../../snapshots/web/fresh-round-trip/session.v3.jsonl', import.meta.url))
 const SNAPSHOT_DIR = fileURLToPath(new URL('../../../snapshots/web/background-job-list', import.meta.url))
@@ -104,25 +104,26 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     expect(await trigger.locator('[data-state="ongoing"]').count()).toBe(1)
     expect(await trigger.locator('[data-icon="dsw-icon-chevron-down-outline-regular"]').count()).toBe(0)
     await trigger.hover()
-    const list = page.getByRole('list', { name: 'Background jobs' })
+    const toggle = sessionPanelToggle(page)
+    const section = (await showSessionPanel(page)).locator('[data-session-panel-section="background-jobs"]')
+    const list = section.getByRole('list')
     const row = list.getByRole('listitem').first()
-    await row.waitFor({ timeout: 10_000 })
+    await row.waitFor({ timeout: 15_000 })
     await expect.poll(() => row.textContent()).toContain(COMMAND)
-    expect(await trigger.getAttribute('aria-expanded')).toBe('true')
-    await row.hover()
-    await row.getByRole('button', { name: /Show live output/ }).focus()
-    await page.mouse.move(2, 2)
-    // Focusing a menu control pins it beyond the 120ms hover-leave deadline.
-    await page.waitForTimeout(180)
-    expect(await list.count()).toBe(1)
-    await trigger.click()
+    expect(await section.getByRole('heading', { name: 'Background jobs', level: 2 }).isVisible()).toBe(true)
+    expect(await row.locator('[data-state="ongoing"]').count()).toBe(1)
+    // The open panel lists the job, so the toggle keeps its glyph and its plain name.
+    await page.getByRole('button', { name: 'Session panel', exact: true }).waitFor()
+    // Hiding the panel unmounts the section, and the toggle reports the running job in its place.
+    await toggle.click()
     await list.waitFor({ state: 'detached' })
-    await trigger.click()
-    await list.waitFor()
-    await page.mouse.move(2, 2)
-    await page.waitForTimeout(180)
-    expect(await list.count()).toBe(1)
-    expect(await trigger.getAttribute('aria-label')).toBe('1 background job')
+    await page.getByRole('button', { name: 'Session panel Background jobs 1', exact: true }).waitFor()
+    expect(await toggle.getByText('Background jobs', { exact: true }).isVisible()).toBe(true)
+    // Showing it again lists the live job, and the toggle returns to its glyph.
+    await showSessionPanel(page)
+    await row.waitFor({ timeout: 10_000 })
+    expect(await toggle.getAttribute('aria-expanded')).toBe('true')
+    await page.getByRole('button', { name: 'Session panel', exact: true }).waitFor()
 
     const running = await captureStableAria(page, '[class*="menu"]', scaffold.workspaceCwd, { runningJobs: 'keep' })
     await compareOrRefreshGolden(RUNNING_EXPECTED, running, MODE)

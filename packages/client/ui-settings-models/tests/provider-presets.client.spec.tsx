@@ -97,17 +97,17 @@ function createSectionFace(catalogEntries: LlmConfigurableProvider[]) {
 
 async function mountCatalogSection(catalogEntries: LlmConfigurableProvider[]) {
   const { ctx } = createSectionFace(catalogEntries)
-  const mirror = new SettingsDescribeMirror(ctx as never)
-  const controller = new ModelsSettingsStore(ctx as never, settingsSchema, mirror)
+  const mirror = new SettingsDescribeMirror(ctx)
+  const controller = new ModelsSettingsStore(ctx, settingsSchema, mirror)
   await controller.load()
   const injected: ModelsSectionProps = {
     close: () => {},
     controller,
     useSnapshot: bindSnapshotSelector(controller.store),
-    operations: createModelsOperations(ctx as never),
+    operations: createModelsOperations(ctx),
     schema: settingsSchema,
     t,
-    renderSlot: (() => null) as unknown as ModelsSectionProps['renderSlot'],
+    renderSlot: () => null,
   }
   render(<ModelsSection {...injected} />)
   fireEvent.click(screen.getByRole('button', { name: en.add }))
@@ -189,6 +189,55 @@ describe('CustomProviderCard quick templates', () => {
 
     expect(screen.getByLabelText<HTMLInputElement>(en.keyInput).value).toBe('sk-user-secret')
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: en.customRoute }).value).toBe('ollama')
+  })
+
+  it('highlights active template, clears prior placeholder keys on keyed switch, focuses key input, and runs inline connectivity test', async () => {
+    const { face, ctx } = createSectionFace([])
+    face.llm.discoverModels.mockResolvedValueOnce(remoteOk([{ id: 'gpt-4o', name: 'GPT-4o' }] as never))
+    render(
+      <CustomProviderCard
+        taken={[]}
+        protocols={['openai-completions', 'anthropic-messages', 'google-generative-ai']}
+        reasoningLevels={['off', 'low']}
+        revision={3}
+        operations={createModelsOperations(ctx as never)}
+        t={t}
+        readOnly={false}
+        onClose={vi.fn()}
+      />,
+    )
+
+    const ollamaBtn = screen.getByRole('button', { name: 'Ollama' })
+    const openAiBtn = screen.getByRole('button', { name: 'OpenAI 中转' })
+    const keyInput = screen.getByLabelText<HTMLInputElement>(en.keyInput)
+
+    // Pick Ollama -> active pressed state + placeholder key filled.
+    fireEvent.click(ollamaBtn)
+    expect(ollamaBtn.getAttribute('aria-pressed')).toBe('true')
+    expect(openAiBtn.getAttribute('aria-pressed')).toBe('false')
+    expect(keyInput.value).toBe('ollama')
+
+    // Switch to keyed OpenAI template -> placeholder key cleared, OpenAI active, key input focused.
+    fireEvent.click(openAiBtn)
+    await Promise.resolve()
+    expect(openAiBtn.getAttribute('aria-pressed')).toBe('true')
+    expect(ollamaBtn.getAttribute('aria-pressed')).toBe('false')
+    expect(keyInput.value).toBe('')
+    expect(document.activeElement).toBe(keyInput)
+
+    // Enter API key and click inline connectivity test without echoing key in UI status.
+    fireEvent.change(keyInput, { target: { value: 'sk-live-secret-999' } })
+    const testBtn = screen.getByRole('button', { name: en.customConnectivityTest })
+    fireEvent.click(testBtn)
+
+    const status = await screen.findByText('Connected — 1 models available.')
+    expect(status.getAttribute('role')).toBe('status')
+    expect(status.textContent).not.toContain('sk-live-secret-999')
+    expect(face.llm.discoverModels).toHaveBeenCalledWith('llm-pi-ai', {
+      baseURL: 'https://api.example.com/v1',
+      api: 'openai-completions',
+      apiKey: 'sk-live-secret-999',
+    })
   })
 })
 

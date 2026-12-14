@@ -11,7 +11,7 @@
 [![仓库](https://img.shields.io/badge/SuperDSH-Mikewang0801-4F7CFF?style=flat-square&logo=github)](https://github.com/Mikewang0801/SuperDSH)
 [![发行版](https://img.shields.io/badge/多平台发行-Windows%20%7C%20macOS%20%7C%20Linux-2563EB?style=flat-square)](https://github.com/Mikewang0801/SuperDSH/releases)
 [![架构](https://img.shields.io/badge/架构-x64%20%7C%20arm64-334155?style=flat-square)](https://github.com/Mikewang0801/SuperDSH/actions/workflows/superdsh-release.yml)
-[![基线](https://img.shields.io/badge/基线-DSHU%202026.12.11.0%20%2F%20DSH%200.2.3--alpha.4-15803D?style=flat-square)](product.json)
+[![基线](https://img.shields.io/badge/基线-DSHU%202026.12.12.0%20%2F%20DSH%200.3.1-15803D?style=flat-square)](product.json)
 [![许可](https://img.shields.io/badge/许可-GPL--3.0--or--later-A16207?style=flat-square)](LICENSE)
 
 [为什么选择 SuperDSH](#为什么选择-superdsh) | [独家八大增强](#superdsh-独家八大增强) | [七大专业模式](#一七大智能体模式矩阵) | [用量可视化](#二kettu-风格-token-用量统计看板) | [下载与打包](#多平台安装包下载与发布) | [架构设计](#插件化架构总览) | [内测反馈群](#内测交流与问题反馈) | [致谢](#致谢与开源许可)
@@ -91,7 +91,9 @@
   <p><sub>实机截图：一键填充常用服务商预设地址与 API 协议</sub></p>
 </div>
 
-- **8 大主流模板一键填入**：内置 **Ollama**、**LM Studio**、**硅基流动（SiliconFlow）**、**火山方舟（Volcengine）**、**阿里百炼（Bailian）**、**OpenAI 中转**、**Anthropic 中转**、**Gemini 中转** 快捷胶囊，点选即填充标准 Endpoint 与兼容协议。
+- **8 大主流模板一键填入与连通探测**：内置 **Ollama**、**LM Studio**、**硅基流动（SiliconFlow）**、**火山方舟（Volcengine）**、**阿里百炼（Bailian）**、**OpenAI 中转**、**Anthropic 中转**、**Gemini 中转** 快捷胶囊；支持选中态高亮、切至带密钥模板时自动清除旧占位密钥并聚焦输入框，以及行内「测试连通」一键探测端点可用模型。
+- **7 模式视觉与记忆全面一致**：扩展缺省 / 网安 / 逆向 / 写作 / 深度研究 / 代码审查 / 纯对话全 7 模式的独立视觉强调色，新会话模式记忆完整覆盖全部 7 种模式，且 Token 用量看板与导出严格跟随账户余额隐私开关。
+- **代理穿透与内网隔离**：社区插件市场全面支持环境变量 HTTPS 代理与 SSRF 防护；桌面端继承登录环境代理并自动豁免本机及局域网（`10.*` / `172.16.*` / `192.168.*`），确保手机远程配对稳定直连。
 - **目录服务商分类筛选**：支持在内置模型与自定义提供商之间按分类快速检索，支持连通性测试与可用模型列表动态拉取。
 
 ---

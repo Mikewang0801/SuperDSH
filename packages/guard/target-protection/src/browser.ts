@@ -26,7 +26,7 @@ export default class TargetBrowserUse extends BrowserUseRegistry {
    */
   override register(name: BrowserUseProviderName): () => Promise<void> {
     this.admit()
-    const prefix = `mcp__${name}__`
+    const prefix = name === 'stagehand-native' ? 'stagehand_' : `mcp__${name}__`
     const unguard = this.ctx.effect(() => this.ctx.tools.guard((execution) => {
       if (!execution.name.startsWith(prefix)) return undefined
       const decision = this.protection.checkUnconfined()
@@ -36,7 +36,7 @@ export default class TargetBrowserUse extends BrowserUseRegistry {
     }), 'browserUse.guard()')
     const registration = super.register(name)
     return async () => {
-      try { await registration() } finally { unguard() }
+      try { await registration() } finally { await unguard() }
     }
   }
 

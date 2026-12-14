@@ -443,3 +443,27 @@ it('blocks reconnection and another owner after canceled native work fails to dr
   expect(fixture.browsers[0]?.closed).toBe(false)
   expect(ctx.browserUse.providerName).toBe('stagehand-native')
 })
+
+it('starts no browser for a conversation on the independent proxy', async () => {
+  const proxy: Pick<Context['securityProxy'], 'get' | 'route'> = {
+    get: vi.fn(async () => ({ settings: { enabled: true } } as Awaited<ReturnType<Context['securityProxy']['get']>>)),
+    route: vi.fn(() => ({ sessionId: first.id, preset: 'security', tool: 'stagehand-native' })),
+  }
+  ctx.provide('securityProxy', proxy as Context['securityProxy'])
+  await ctx.plugin(Provider, { model: nativeModel, mode: 'launch' })
+  expect((await execute(first, 'navigate', { url: 'https://example.com' })).error?.info)
+    .toEqual({ name: 'BrowserSessionError', code: 'BROWSER_PROXY_UNROUTED' })
+  expect(proxy.route).toHaveBeenCalledExactlyOnceWith(first, 'stagehand-native')
+  expect(fixture.browsers).toEqual([])
+})
+
+it('leaves the route unread while the proxy is off', async () => {
+  const proxy: Pick<Context['securityProxy'], 'get' | 'route'> = {
+    get: vi.fn(async () => ({ settings: { enabled: false } } as Awaited<ReturnType<Context['securityProxy']['get']>>)),
+    route: vi.fn(),
+  }
+  ctx.provide('securityProxy', proxy as Context['securityProxy'])
+  await ctx.plugin(Provider, { model: nativeModel, mode: 'launch' })
+  expect((await execute(first, 'tabs', { action: 'list' })).isError).toBe(false)
+  expect(proxy.route).not.toHaveBeenCalled()
+})

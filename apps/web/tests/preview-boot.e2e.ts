@@ -205,6 +205,7 @@ function requireVfsAssets(): PreviewAssets {
   const fixtureManifest: PreviewFixtureManifest = {
     version: PREVIEW_FIXTURE_MANIFEST_VERSION,
     defaultFixture: fixtures[0]?.id ?? null,
+    links: [],
     fixtures,
   }
   writeAsset(`preview/${PREVIEW_FIXTURE_MANIFEST_FILE}`, `${JSON.stringify(fixtureManifest, null, 2)}\n`)
@@ -536,7 +537,7 @@ async function bootPreview(site: Site, manifest: ImageManifest, browser: Browser
     }
 
     const wrappedCall = page.locator('[data-chat-call-id="preview-wrapped-bash"]')
-    await wrappedCall.locator('[data-sample="bash"]').click()
+    await wrappedCall.locator('[data-sample="bash"] [data-disclosure-row]').click()
     const terminal = wrappedCall.locator('[data-terminal]')
     const originalWidth = await terminal.evaluate(element => element.style.width)
     try {

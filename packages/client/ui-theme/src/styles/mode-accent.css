@@ -68,10 +68,37 @@ body[data-dsh-mode='writing'] {
   --dsh-mode-marker-ink: var(--dsw-brand-yellow-ink);
 }
 
+body[data-dsh-mode='research'] {
+  --dsh-mode-accent: var(--dsw-mode-research-accent);
+  --dsh-mode-fill: var(--dsw-mode-research-accent);
+  --dsh-mode-fill-hover: var(--dsw-mode-research-press);
+  --dsh-mode-marker: var(--dsw-mode-research-accent);
+  --dsh-mode-marker-ink: var(--dsw-mode-label-ink);
+}
+
+body[data-dsh-mode='review'] {
+  --dsh-mode-accent: var(--dsw-mode-review-accent);
+  --dsh-mode-fill: var(--dsw-mode-review-accent);
+  --dsh-mode-fill-hover: var(--dsw-mode-review-press);
+  --dsh-mode-marker: var(--dsw-mode-review-accent);
+  --dsh-mode-marker-ink: var(--dsw-mode-label-ink);
+}
+
+body[data-dsh-mode='chat'] {
+  --dsh-mode-accent: var(--dsw-mode-chat-accent);
+  --dsh-mode-fill: var(--dsw-mode-chat-accent);
+  --dsh-mode-fill-hover: var(--dsw-mode-chat-press);
+  --dsh-mode-marker: var(--dsw-mode-chat-accent);
+  --dsh-mode-marker-ink: var(--dsw-mode-label-ink);
+}
+
 body[data-ds-dark-theme][data-dsh-mode='standard'] { --dsh-mode-accent: var(--dsw-mode-standard-accent-dark); --dsh-mode-fill-hover: var(--dsw-mode-standard-press-dark); }
 body[data-ds-dark-theme][data-dsh-mode='security'] { --dsh-mode-accent: var(--dsw-mode-security-accent-dark); --dsh-mode-fill-hover: var(--dsw-mode-security-press-dark); }
 body[data-ds-dark-theme][data-dsh-mode='reverse'] { --dsh-mode-accent: var(--dsw-mode-reverse-accent-dark); --dsh-mode-fill-hover: var(--dsw-mode-reverse-press-dark); }
 body[data-ds-dark-theme][data-dsh-mode='writing'] { --dsh-mode-accent: var(--dsw-mode-writing-accent-dark); --dsh-mode-fill-hover: var(--dsw-mode-writing-press-dark); }
+body[data-ds-dark-theme][data-dsh-mode='research'] { --dsh-mode-accent: var(--dsw-mode-research-accent-dark); --dsh-mode-fill-hover: var(--dsw-mode-research-press-dark); }
+body[data-ds-dark-theme][data-dsh-mode='review'] { --dsh-mode-accent: var(--dsw-mode-review-accent-dark); --dsh-mode-fill-hover: var(--dsw-mode-review-press-dark); }
+body[data-ds-dark-theme][data-dsh-mode='chat'] { --dsh-mode-accent: var(--dsw-mode-chat-accent-dark); --dsh-mode-fill-hover: var(--dsw-mode-chat-press-dark); }
 
 html body[data-dsh-mode] {
   --dsw-alias-label-deep-diving: var(--dsh-mode-accent);

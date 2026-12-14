@@ -157,6 +157,7 @@
     "@deepseek-ai/dsh-agent": "workspace:*",
     "@deepseek-ai/dsh-agent-preset-registry": "workspace:*",
     "@deepseek-ai/dsh-browser-use": "workspace:*",
+    "@deepseek-ai/dsh-config-editor": "workspace:*",
     "@deepseek-ai/dsh-cordis-host-runner": "workspace:*",
     "@deepseek-ai/dsh-credentials": "workspace:*",
     "@deepseek-ai/dsh-fs": "workspace:*",
@@ -182,7 +183,9 @@
     "@deepseek-ai/dsh-win32-process": "workspace:*"
   },
   "peerDependenciesMeta": {
-    "@deepseek-ai/dsh-rea": { "optional": true }
+    "@deepseek-ai/dsh-rea": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
@@ -193,6 +196,7 @@
     "@deepseek-ai/dsh-agent-preset-registry": "workspace:*",
     "@deepseek-ai/dsh-app-boot": "workspace:*",
     "@deepseek-ai/dsh-browser-use": "workspace:*",
+    "@deepseek-ai/dsh-config-editor": "workspace:*",
     "@deepseek-ai/dsh-cordis-host-runner": "workspace:*",
     "@deepseek-ai/dsh-credentials": "workspace:*",
     "@deepseek-ai/dsh-credentials-local": "workspace:*",
@@ -231,6 +235,7 @@
     "@deepseek-ai/dsh-win32-process": "workspace:*",
     "@modelcontextprotocol/client": "2.2.0",
     "@types/dns-packet": "5.6.5",
-    "@types/pg": "8.23.1"
+    "@types/pg": "8.23.1",
+    "@deepseek-ai/dsh-session-store": "workspace:*"
   }
 }

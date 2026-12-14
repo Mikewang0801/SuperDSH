@@ -38,8 +38,34 @@ function UsageNavIcon({ size }: PropsRuntime<'sidebar.panellist'>) {
   )
 }
 
+interface BalanceFormSnapshotLike {
+  readonly value?: { readonly enabled?: boolean }
+}
+
+interface BalanceConfigFormLike {
+  getSnapshot(): BalanceFormSnapshotLike
+  subscribe(listener: () => void): () => void
+}
+
+function resolveBalanceCostHidden(ctx: ClientContext): {
+  readonly readBalanceCostHidden: () => boolean
+  readonly subscribeBalanceCostHidden: (listener: () => void) => () => void
+} {
+  const getForm = (): BalanceConfigFormLike | undefined => {
+    const registry = (ctx as {
+      get?: (service: string) => { get?: (name: string) => BalanceConfigFormLike | undefined } | undefined
+    }).get?.('configForms')
+    return registry?.get?.('balance')
+  }
+  return {
+    readBalanceCostHidden: () => getForm()?.getSnapshot().value?.enabled === false,
+    subscribeBalanceCostHidden: (listener) => getForm()?.subscribe(listener) ?? (() => {}),
+  }
+}
+
 export function apply(ctx: ClientContext): void {
   const readLocale = () => ctx.locale.getLocale().active
+  const { readBalanceCostHidden, subscribeBalanceCostHidden } = resolveBalanceCostHidden(ctx)
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'superdsh-usage: dictionaries')
   ctx.effect(() => installUsageStyles(), 'superdsh-usage: styles')
 
@@ -47,7 +73,7 @@ export function apply(ctx: ClientContext): void {
     name: 'main',
     key: PANEL_ID,
     locale: NS,
-    inject: () => ({ readLocale }),
+    inject: () => ({ readLocale, readBalanceCostHidden, subscribeBalanceCostHidden }),
   }, UsageDashboardPage))
 
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({

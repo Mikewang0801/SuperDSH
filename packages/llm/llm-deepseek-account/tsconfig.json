@@ -8,6 +8,7 @@
     "src"
   ],
   "references": [
+    { "path": "../../account/deepseek-auth" },
     {
       "path": "../../../vendor/cordis"
     },
@@ -31,6 +32,9 @@
     },
     {
       "path": "../../../vendor/schemastery"
+    },
+    {
+      "path": "../../core/agent"
     }
   ]
 }

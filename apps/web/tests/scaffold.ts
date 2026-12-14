@@ -121,9 +121,9 @@ export const WELCOME_NOTICE_ACK_FIELD = 'welcomeNoticeVersion'
 export const WELCOME_NOTICE_VERSION = '2026-09-28.1'
 export const WELCOME_NOTICE_COPY = {
   zh: {
-    title: '欢迎使用 Uncensored',
-    body: '使用独立应用与数据目录，可与官方版并存。选择模式和模型后开始任务，版本来源与构建信息见“关于”。',
-    continueLabel: '继续',
+    title: 'DeepSeek Harness Uncensored',
+    body: '更自由的探索未至之境',
+    continueLabel: '直接进入',
   },
 } as const
 
@@ -674,17 +674,6 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
         },
       }],
     { id: 'credentials', config: { dshHome: harnessHome } },
-    // The shipped directory-picker row is the -auto chooser, which resolves
-    // the interaction from the RUNNING host (display, SSH launch, bind). The
-    // lane's goldens are interaction-specific (workspace-management drives
-    // the in-app browse dialog), so pin -browse deterministically on every
-    // host: patch `name` is an assertion, not an override, hence the
-    // disable+insert pair.
-    { id: 'directory-picker', disabled: true },
-    { insert: [
-      { id: 'directory-picker-browse', name: '@deepseek-ai/dsh-host-directory-picker-browse' },
-      { id: 'ui-directory-picker-browse', name: '@deepseek-ai/dsh-client-ui-directory-picker-browse' },
-    ] },
     // Ordinary scenarios exclude host-dependent application discovery. The
     // Open In scenario supplies launch facts that suppress every native probe.
     { id: 'open-in-app', disabled: options.openInAppEnvironment === undefined },
@@ -943,7 +932,7 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     }
     const entries: WebEntryUrl[] = []
     ctx.emit(ctx.webServer, 'webserver/entry-url', baseUrl, entries)
-    const entry = entries.find(item => item.open === true)
+    const entry = entries.find(item => item.open)
     if (entry === undefined) throw new Error('web e2e scaffold: the host did not provide a browser entry URL')
     authenticatedUrl = entry.url
     // Chromium resolves *.localhost itself; Node may not. Both scaffold
@@ -1705,6 +1694,24 @@ export async function captureStableAria(
 }
 
 /**
+ * Scroll the conversation to its tail and wait until the transcript follows it.
+ * Expansion and collapse change the transcript height, and a capture taken while
+ * the scrollport still sits above the tail includes the "Back to bottom" control.
+ * @param page - the page whose conversation must rest at its tail.
+ */
+export async function settleConversationTail(page: Page): Promise<void> {
+  const backToBottom = page.getByRole('button', { name: 'Back to bottom', exact: true })
+  const scroll = page.locator('[data-conversation-scroll]')
+  await expect.poll(async () => {
+    const distanceFromBottom = await scroll.evaluate((host) => {
+      host.scrollTop = host.scrollHeight
+      return host.scrollHeight - host.clientHeight - host.scrollTop
+    })
+    return Math.abs(distanceFromBottom) <= 1 && await backToBottom.count() === 0
+  }, { timeout: 10_000 }).toBe(true)
+}
+
+/**
  * Capture stable aria with every eligible Turn process and secondary group expanded,
  * then restore the controls that were closed before the capture.
  * @param page - the page under test.
@@ -1730,17 +1737,7 @@ export async function captureExpandedTurnProcessAria(
     opened.push(index)
   }
   try {
-    if (options.scrollToBottom === true) {
-      const backToBottom = page.getByRole('button', { name: 'Back to bottom', exact: true })
-      const scroll = page.locator('[data-conversation-scroll]')
-      await expect.poll(async () => {
-        const distanceFromBottom = await scroll.evaluate((host) => {
-          host.scrollTop = host.scrollHeight
-          return host.scrollHeight - host.clientHeight - host.scrollTop
-        })
-        return Math.abs(distanceFromBottom) <= 1 && await backToBottom.count() === 0
-      }, { timeout: 10_000 }).toBe(true)
-    }
+    if (options.scrollToBottom === true) await settleConversationTail(page)
     return await captureStableAria(page, selector, workspaceCwd)
   } finally {
     for (const index of opened.reverse()) {

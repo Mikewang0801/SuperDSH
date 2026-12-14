@@ -1,17 +1,15 @@
 import dns from 'node:dns'
-import type { IncomingHttpHeaders, IncomingMessage } from 'node:http'
-import https from 'node:https'
+import type { IncomingHttpHeaders } from 'node:http'
 import { isIP } from 'node:net'
 import type { MarketMediaCandidate } from './types.js'
 import {
   createBlockedAddresses,
   createSyntheticProxyAddresses,
 } from '../network/blocked-subnets.js'
+import { performRestrictedHttpsGet, resolveEnvHttpsProxy } from '../network/proxy-tunnel.js'
 
 const MAX_REDIRECTS = 2
 const MAX_BODY_BYTES = 2 * 1024 * 1024
-const CONNECT_TIMEOUT_MS = 8_000
-const FIRST_BYTE_TIMEOUT_MS = 12_000
 const TOTAL_TIMEOUT_MS = 30_000
 
 export type MarketMediaErrorCode =
@@ -55,7 +53,9 @@ export interface RestrictedImageFetcherOptions {
     url: URL,
     signal: AbortSignal,
     pinned: MediaPinnedAddress,
+    proxyUrl?: URL,
   ) => Promise<MediaHttpResponse>
+  readonly env?: NodeJS.ProcessEnv
   readonly maxBodyBytes?: number
   readonly totalTimeoutMs?: number
 }
@@ -151,74 +151,23 @@ async function resolvePinnedAddress(
   return addresses[0]!
 }
 
-function readBody(response: IncomingMessage, maxBodyBytes: number): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = []
-    let size = 0
-    response.on('data', (chunk: Buffer | string) => {
-      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
-      size += buffer.length
-      if (size > maxBodyBytes) {
-        response.destroy(new MarketMediaError('response'))
-        return
-      }
-      chunks.push(buffer)
-    })
-    response.once('end', () => resolve(Buffer.concat(chunks)))
-    response.once('error', reject)
-  })
-}
-
-function requestOnce(
+async function requestOnce(
   url: URL,
   signal: AbortSignal,
   pinned: MediaPinnedAddress,
   maxBodyBytes: number,
+  proxyUrl?: URL,
 ): Promise<MediaHttpResponse> {
-  return new Promise((resolve, reject) => {
-    let settled = false
-    let firstByteTimer: NodeJS.Timeout | undefined
-    const finish = (callback: () => void) => {
-      if (settled) return
-      settled = true
-      if (firstByteTimer !== undefined) clearTimeout(firstByteTimer)
-      callback()
-    }
-    const request = https.request(url, {
-      method: 'GET',
-      headers: {
-        accept: 'image/png,image/jpeg,image/webp',
-        'accept-encoding': 'identity',
-        'user-agent': 'dsh-community-market/0.1',
-      },
-      servername: url.hostname,
-      lookup: (_hostname, options, callback) => {
-        if (options.all) callback(null, [pinned])
-        else callback(null, pinned.address, pinned.family)
-      },
-      signal,
-      timeout: CONNECT_TIMEOUT_MS,
-    }, response => {
-      if (firstByteTimer !== undefined) clearTimeout(firstByteTimer)
-      const contentLength = Number(response.headers['content-length'])
-      if (Number.isFinite(contentLength) && contentLength > maxBodyBytes) {
-        response.destroy()
-        finish(() => reject(new MarketMediaError('response')))
-        return
-      }
-      void readBody(response, maxBodyBytes).then(
-        body => finish(() => resolve({
-          statusCode: response.statusCode ?? 0,
-          headers: response.headers,
-          body,
-        })),
-        cause => finish(() => reject(cause)),
-      )
-    })
-    request.once('error', cause => finish(() => reject(cause)))
-    request.once('timeout', () => request.destroy(new MarketMediaError('timeout')))
-    firstByteTimer = setTimeout(() => request.destroy(new MarketMediaError('timeout')), FIRST_BYTE_TIMEOUT_MS)
-    request.end()
+  return await performRestrictedHttpsGet({
+    url,
+    signal,
+    accept: 'image/png,image/jpeg,image/webp',
+    maxBodyBytes,
+    pinned,
+    ...(proxyUrl === undefined ? {} : { proxyUrl }),
+    checkContentLength: true,
+    onTimeoutError: () => new MarketMediaError('timeout'),
+    onOverflowError: () => new MarketMediaError('response'),
   })
 }
 
@@ -236,18 +185,24 @@ async function fetchWithRedirects(
   allowedHostnames: ReadonlySet<string>,
   signal: AbortSignal,
   lookupAddresses: (hostname: string) => Promise<readonly MediaPinnedAddress[]>,
-  request: (url: URL, signal: AbortSignal, pinned: MediaPinnedAddress) => Promise<MediaHttpResponse>,
+  request: (url: URL, signal: AbortSignal, pinned: MediaPinnedAddress, proxyUrl?: URL) => Promise<MediaHttpResponse>,
   maxBodyBytes: number,
   syntheticProxyHostnames: ReadonlySet<string>,
+  resolveProxy?: (url: URL) => URL | undefined,
   redirectCount = 0,
 ): Promise<RawMarketImage> {
   if (signal.aborted) throw new MarketMediaError('timeout')
   const url = validateRemoteImageUrl(start, allowedHostnames)
-  const pinned = await resolvePinnedAddress(url.hostname, lookupAddresses, syntheticProxyHostnames)
+  const proxyUrl = resolveProxy?.(url)
+  const literal = url.hostname.replace(/^\[|\]$/gu, '')
+  if (isIP(literal)) assertSafeAddress(literal)
+  const pinned: MediaPinnedAddress = proxyUrl !== undefined
+    ? { address: literal || '0.0.0.0', family: 4 }
+    : await resolvePinnedAddress(url.hostname, lookupAddresses, syntheticProxyHostnames)
   if (signal.aborted) throw new MarketMediaError('timeout')
   let response: MediaHttpResponse
   try {
-    response = await request(url, signal, pinned)
+    response = await request(url, signal, pinned, proxyUrl)
   } catch (cause) {
     if (cause instanceof MarketMediaError) throw cause
     throw new MarketMediaError('response')
@@ -272,6 +227,7 @@ async function fetchWithRedirects(
       request,
       maxBodyBytes,
       syntheticProxyHostnames,
+      resolveProxy,
       redirectCount + 1,
     )
   }
@@ -295,8 +251,12 @@ export function createRestrictedImageFetcher(
 ): RestrictedImageFetcher {
   const lookupAddresses = options.lookupAddresses ?? defaultLookupAddresses
   const maxBodyBytes = options.maxBodyBytes ?? MAX_BODY_BYTES
+  const customTransport = options.request !== undefined || options.lookupAddresses !== undefined
+  const resolveProxy = options.env !== undefined || !customTransport
+    ? (url: URL) => resolveEnvHttpsProxy(url, options.env ?? process.env)
+    : undefined
   const request = options.request
-    ?? (async (url, signal, pinned) => await requestOnce(url, signal, pinned, maxBodyBytes))
+    ?? (async (url, signal, pinned, proxyUrl) => await requestOnce(url, signal, pinned, maxBodyBytes, proxyUrl))
   const totalTimeoutMs = options.totalTimeoutMs ?? TOTAL_TIMEOUT_MS
   const syntheticProxyHostnames = new Set(
     (options.syntheticProxyHostnames ?? []).map(normalizeHostname),
@@ -331,6 +291,7 @@ export function createRestrictedImageFetcher(
       request,
       maxBodyBytes,
       syntheticProxyHostnames,
+      resolveProxy,
     )
     try {
       return await Promise.race([operation, aborted, timedOut])

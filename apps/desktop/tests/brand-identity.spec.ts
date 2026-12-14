@@ -1,40 +1,40 @@
 /**
- * Brand identity of the shipped desktop application.
+ * Brand identity of the shipped SuperDSH desktop application.
  *
- * The installer, window icons, welcome artwork and in-app wordmark are DSHU artwork, not the
- * upstream DeepSeek Harness artwork. A candidate assembled from upstream sources silently
- * reverted all of them once, so this suite pins the reviewed bytes and the product naming that
- * the packaging pipeline and the client bundle read.
+ * The installer, window icons, welcome artwork and web shell icons are SuperDSH artwork,
+ * preventing accidental reversions to upstream artwork or product names during future merges.
  */
 import { createHash } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { resolveDesktopLocale } from '../src/locale.ts'
+import { STORY_COLUMNS, STORY_FRAMES, TILE_FRAME } from '../scripts/render-installer-animation.ts'
 
 const desktop = join(import.meta.dirname, '..')
 const root = join(desktop, '..', '..')
 
-/** Reviewed brand artwork, pinned by SHA-256. Replace a hash only with a reviewed redesign. */
+/** Reviewed SuperDSH brand artwork, pinned by SHA-256. Replace a hash only with a reviewed redesign. */
 const BRAND_ARTWORK: Readonly<Record<string, string>> = {
-  'apps/desktop/resources/icon.svg': '910fc6c321e17f888530ea1a10ef76d09445e78e7a7f1e60bf00aea39efc6da3',
-  'apps/desktop/resources/icon.png': '0641756b013b6a12a5367da29af702b0857cb345b1832e98c7447dfc48470067',
-  'apps/desktop/resources/icon-windows.png': '0641756b013b6a12a5367da29af702b0857cb345b1832e98c7447dfc48470067',
-  'apps/desktop/resources/icon-windows.ico': '3ec1d4992b144d64b9438d33b2f2722b5f4f7926d962fc8d400b87ba409b0012',
-  'apps/desktop/resources/icon-macos.png': '0641756b013b6a12a5367da29af702b0857cb345b1832e98c7447dfc48470067',
-  'apps/desktop/resources/tray-windows.ico': '27e57d2d3c4ca1c60728a7beaaaa662889394e4aec996aa7e2854bd1f29d6132',
-  'apps/desktop/installer/assets/brand.png': 'c698b182ed5979a2c6c70ebdfcc9d9d5fb73fb45b988a4919f214db0d9c6e4db',
-  'apps/desktop/installer/assets/brand-dark.png': '0a1aec982bf79fdc43b4545606a5df85b7907cf9345be99435c04e4227692714',
-  'apps/desktop/installer/assets/brand-2x.png': 'c4b78d153e3722877f124260edf564f98a937fab659c4dc356e531ec1c3ee2f6',
-  'apps/desktop/installer/assets/brand-dark-2x.png': '3cffb17d797ebb7d15ce4ecc9d5af5a281841f42add1982bb1658fd573a4aeaf',
-  'apps/desktop/installer/assets/uninstaller-sidebar.png': '20bea1f1a3d556a5c58b873d6aa1bbfde5ecf89ce5d6da16b71634c0d79423a7',
+  'apps/desktop/resources/icon.svg': '7eae6a8af8bc3a831f5c93617b824bc5aa3dbc069bf08cde10625e4c99910675',
+  'apps/desktop/resources/icon.png': 'd8c417dbddd74024315b5a925df1f0b0e316bf6622c1cf335e08bff4cffb88bd',
+  'apps/desktop/resources/icon-windows.png': 'd8c417dbddd74024315b5a925df1f0b0e316bf6622c1cf335e08bff4cffb88bd',
+  'apps/desktop/resources/icon-windows.ico': 'e21c0bc8161e30f018640042dff315f1f3c957d95793c6fdfc170ad828b0af8b',
+  'apps/desktop/resources/icon-macos.png': 'd8c417dbddd74024315b5a925df1f0b0e316bf6622c1cf335e08bff4cffb88bd',
+  'apps/desktop/resources/tray-windows.ico': '5d36a793452a6a3e9609cd7aa95ccdd5ab6a6c91bceb509f7ab0642c9660f70a',
+  'apps/desktop/installer/assets/brand.png': 'f5db3d180284040f645076fdcaa206adde78b0d7085a784bf96cbf5316503319',
+  'apps/desktop/installer/assets/brand-dark.png': '98c35b41101ab6b2442a5dc96fbba6ebe46e077b3c090355e881fd01e49cd80f',
+  'apps/desktop/installer/assets/brand-2x.png': '9c970f5672bfb8f6d7a6c5e7e87c3a0b6c31779c2d573098419b890b7bdd7125',
+  'apps/desktop/installer/assets/brand-dark-2x.png': '2931e5ebabb791b32b5cd5aef0698da05f6e6e993f92d8b64fc78435cb3b354c',
+  'apps/desktop/installer/assets/uninstaller-sidebar.png': '240c075d162785c9e267f5317a9a02bd63308adf2f9c986e032e0bd28b9fe78b',
   'apps/desktop/renderer/assets/welcome-brand.svg': 'd0a8c5d9abc0a4278dd220f64e3dcc47fef203c330b8db3ac57aa76c3ae49726',
   'apps/web/public/apple-touch-icon.png': '48da1ecb7b761fe74555377a24fdefedef0b54f6b980500cc604a6253fc300d4',
-  'apps/web/public/favicon.svg': '910fc6c321e17f888530ea1a10ef76d09445e78e7a7f1e60bf00aea39efc6da3',
-  'apps/web/public/favicon-dark.svg': '910fc6c321e17f888530ea1a10ef76d09445e78e7a7f1e60bf00aea39efc6da3',
+  'apps/web/public/favicon.svg': 'dd59d000212add87056bda57247fed6847f57863aa008e695fd657eff6c5a2bd',
+  'apps/web/public/favicon-dark.svg': 'f989371c9296cc329e74b5984ece3f247a637b18d5af2397a17855da5277bd86',
   'apps/web/public/icon-192.png': '9449db15ff78ea13f133b2c947c878dccb73586381f76345a95f31d2c2b429ef',
   'apps/web/public/icon-512.png': '8c024021af51165c10fc4612d1238508fb406b483f4abfd63a3e6768434d4c9a',
   'apps/web/public/icon-maskable-512.png': '908bfb2fdc4957175ee6e2b4fa9553b37df319ebc8871a91ce79dcb8666e39ac',
-  'apps/web/public/manifest.webmanifest': '084e5d06d162b4afb74b23c608fbca9ded917ed288d0939c39a322c53a3a1a2c',
+  'apps/web/public/manifest.webmanifest': 'a1bf4d06aaabddfe52bc6949e839e2af80e614b47aa76e41a7eaf85809ebca7e',
 }
 
 /** Installer and desktop strings that name the product, and the languages that must say so. */
@@ -61,12 +61,20 @@ function pngSize(relative: string): { width: number; height: number } {
 }
 
 describe('brand artwork', () => {
-  it('ships the reviewed DSHU artwork instead of upstream DeepSeek Harness artwork', () => {
+  it('ships the reviewed SuperDSH artwork instead of upstream artwork', () => {
     for (const [relative, want] of Object.entries({ ...BRAND_ARTWORK })) {
       const bytes = readFileSync(join(root, relative))
       const actual = createHash('sha256').update(bytes).digest('hex')
       expect(actual, relative).toBe(want)
     }
+  })
+
+  it('ships the installer story strip at the generated grid', () => {
+    const rows = Math.ceil(STORY_FRAMES / STORY_COLUMNS)
+    expect(pngSize('apps/desktop/installer/assets/tile-story.png')).toEqual({
+      width: STORY_COLUMNS * TILE_FRAME,
+      height: rows * TILE_FRAME,
+    })
   })
 
   it('ships installer wordmarks at the reviewed size', () => {
@@ -88,30 +96,31 @@ describe('brand artwork', () => {
 })
 
 describe('product naming', () => {
-  it('names DSHU, not upstream DeepSeek Harness, in every installer locale', () => {
+  it('names SuperDSH, not DSHU, in the shipped installer locales', () => {
     const locales = statSync(join(root, 'apps/desktop/installer/locales')).isDirectory()
     expect(locales).toBe(true)
-    for (const name of ['de_DE', 'en_US', 'es_ES', 'fr_FR', 'ja_JP', 'pt_BR', 'ru_RU', 'zh_CN']) {
+    for (const name of ['en_US', 'zh_CN']) {
       const copy = text(`apps/desktop/installer/locales/${name}.json`)
-      expect(copy.match(/DeepSeek Harness(?! Uncensored)/gu) ?? [], name).toEqual([])
+      expect(copy, name).toContain('SuperDSH')
+      expect(copy.match(/DeepSeek Harness Uncensored/gu) ?? [], name).toEqual([])
     }
   })
 
-  it('names DSHU in the desktop menu, welcome and update copy', () => {
-    const copy = text('apps/desktop/src/locale.ts')
-    for (const key of PRODUCT_STRING_KEYS) {
-      const matches = [...copy.matchAll(new RegExp(`^\\s*${key}: '([^']*)',$`, 'gmu'))]
-      expect(matches.length, key).toBeGreaterThanOrEqual(2)
-      for (const match of matches) expect(match[1], `${key}: ${match[1]}`).toContain('Uncensored')
+  it('names SuperDSH in the desktop menu, welcome and update copy', () => {
+    for (const lang of ['en', 'zh-CN'] as const) {
+      const { messages } = resolveDesktopLocale(lang)
+      for (const key of PRODUCT_STRING_KEYS) {
+        expect(messages[key], `${lang}:${key}`).toContain('SuperDSH')
+      }
     }
   })
 
-  it('titles the web shell and its installable manifest as DSHU', () => {
-    expect(text('apps/web/index.html')).toContain('<title>DeepSeek Harness Uncensored</title>')
-    expect(text('apps/web/index.html')).toContain('content="DSHU"')
+  it('titles the web shell and its installable manifest as SuperDSH', () => {
+    expect(text('apps/web/index.html')).toContain('<title>SuperDSH</title>')
+    expect(text('apps/web/index.html')).toContain('content="SuperDSH"')
     const manifest = JSON.parse(text('apps/web/public/manifest.webmanifest')) as { name?: string; short_name?: string }
-    expect(manifest.name).toBe('DeepSeek Harness Uncensored')
-    expect(manifest.short_name).toBe('DSHU')
+    expect(manifest.name).toBe('SuperDSH')
+    expect(manifest.short_name).toBe('SuperDSH')
   })
 
   it('keeps the artwork generator that recreates the web shell icons', () => {

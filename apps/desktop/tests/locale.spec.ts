@@ -1,6 +1,7 @@
 import { SHIPPED_LOCALE_IDS } from '../../../scripts/shipped-locales.ts'
 import { describe, expect, it } from 'vitest'
-import { en, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale, ja, zh, es, fr, de, ru, pt } from '../src/locale.ts'
+import { displayProductVersion } from '@deepseek-ai/dsh-product-version/bootstrap'
+import { en, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale, desktopUpdateReadyConfirmation, ja, zh, es, fr, de, ru, pt } from '../src/locale.ts'
 
 describe('desktop locale dictionaries', () => {
   it('uses the same concise Chinese configuration error in the toast and details', () => {
@@ -50,6 +51,14 @@ describe('desktop locale dictionaries', () => {
     expect(resolveDesktopStartupLocale(null, ['ja-JP']).id).toBe('en')
     expect(resolveDesktopStartupLocale(null, []).id).toBe('en')
     expect(resolveDesktopStartupLocale('ja', ['zh-CN']).id).toBe('zh-CN')
+  })
+
+  it('formats calendar runtime versions cleanly in update ready confirmation titles', () => {
+    const version = displayProductVersion('2026.1213.2')
+    expect(desktopUpdateReadyConfirmation(zh, version, 'win32').message)
+      .toBe('新版本 2026.12.13.2 已准备就绪')
+    expect(desktopUpdateReadyConfirmation(en, version, 'darwin').message)
+      .toBe('Version 2026.12.13.2 is ready to install')
   })
 
 })

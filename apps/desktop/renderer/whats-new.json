@@ -1,0 +1,70 @@
+{
+  "version": "2026.12.14.0",
+  "repositoryUrl": "https://github.com/Mikewang0801/SuperDSH",
+  "zh": {
+    "headline": "更新：代理穿透优化、7 模式一致、模板连通测试与升级说明",
+    "starLabel": "去 GitHub 点亮 Star",
+    "dismissLabel": "知道了",
+    "closeLabel": "关闭",
+    "items": [
+      {
+        "badge": "!!",
+        "title": "网络与代理穿透优化",
+        "description": "社区插件市场全面支持环境变量 HTTPS 代理并保留私网 SSRF 防护；桌面端继承环境代理并自动豁免本机与局域网直连，确保手机远程配对不受影响。"
+      },
+      {
+        "badge": "!!",
+        "title": "7 模式全面一致与隐私对齐",
+        "description": "新建对话模式记忆全面覆盖 SuperDSH 全部 7 种模式（含深度研究、代码审查、纯对话）并扩展独立视觉配色；Token 用量看板同步遵循余额隐私开关并对导出脱敏。"
+      },
+      {
+        "badge": "!!",
+        "title": "自定义 API 模板与连通探测",
+        "description": "常用模板支持选中高亮，切换至带密钥模板时自动清除旧占位密钥并聚焦输入框；新增行内「测试连通」一键探测可用模型且不回显密钥。"
+      },
+      {
+        "badge": "!!",
+        "title": "升级说明与 GitHub Star 引导",
+        "description": "保留 SuperDSH 品牌启动页，并在版本更新后首次进入自动弹出本次更新说明与 GitHub Star 入口（可随时从菜单和托盘再次打开）。"
+      },
+      {
+        "badge": "!!",
+        "title": "同步上游安全与稳定性修复",
+        "description": "合入上游 22 个提交，强化子代理权限边界、安装器状态提示与桌面端自动更新稳定度。"
+      }
+    ]
+  },
+  "en": {
+    "headline": "What’s New: Proxy Fixes, 7-Mode Alignment, API Probe & More",
+    "starLabel": "Star on GitHub",
+    "dismissLabel": "Got it",
+    "closeLabel": "Close",
+    "items": [
+      {
+        "badge": "!!",
+        "title": "Proxy Tunnel & LAN Isolation",
+        "description": "Community Market supports env HTTPS proxies with SSRF protection; Desktop applies shell proxies while bypassing loopback and LAN traffic for mobile pairing."
+      },
+      {
+        "badge": "!!",
+        "title": "7-Mode Parity & Cost Privacy",
+        "description": "Extends mode styling and conversation mode memory to all 7 SuperDSH modes (research, review, chat), and aligns Token usage cost visibility and exports with Balance privacy."
+      },
+      {
+        "badge": "!!",
+        "title": "API Templates & Connectivity Probe",
+        "description": "Highlights active custom API templates, clears prior placeholder keys and focuses the key field, and adds an inline Test Connection check."
+      },
+      {
+        "badge": "!!",
+        "title": "Post-Upgrade Changelog & Branding",
+        "description": "Keeps SuperDSH startup branding and shows a one-time post-upgrade summary with GitHub Star quick access (also available from menu and tray)."
+      },
+      {
+        "badge": "!!",
+        "title": "Upstream Security & Updater Sync",
+        "description": "Merges 22 upstream commits improving subagent guardrails, installer feedback, and desktop update reliability."
+      }
+    ]
+  }
+}

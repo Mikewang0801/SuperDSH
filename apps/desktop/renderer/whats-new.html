@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'self'">
+    <title>SuperDSH</title>
+    <link rel="stylesheet" href="design-platform.css">
+    <link rel="stylesheet" href="whats-new.css">
+  </head>
+  <body class="whats-new-dialog">
+    <script src="shell-theme.js"></script>
+    <main id="dialog" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="headline" hidden>
+      <header class="topbar">
+        <div class="headline-row">
+          <span class="sparkle" aria-hidden="true">🎉</span>
+          <h1 id="headline"></h1>
+        </div>
+        <button id="close" class="close" type="button"></button>
+      </header>
+
+      <div id="content" class="content">
+        <div class="hero">
+          <div class="mascot-card">
+            <img id="mascot" class="mascot" src="assets/star-mascot.png" alt="SuperDSH Star Mascot">
+          </div>
+          <button id="star" class="star-btn" type="button">
+            <span class="star-icon" aria-hidden="true">⭐</span>
+            <span id="star-label"></span>
+          </button>
+        </div>
+
+        <ol id="items" class="changelog-list"></ol>
+      </div>
+
+      <footer class="footer">
+        <span id="version-badge" class="version-badge"></span>
+        <button id="dismiss" class="dismiss-btn" type="button"></button>
+      </footer>
+    </main>
+    <script src="whats-new.js"></script>
+  </body>
+</html>

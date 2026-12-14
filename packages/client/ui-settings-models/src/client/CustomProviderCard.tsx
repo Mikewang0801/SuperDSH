@@ -25,7 +25,7 @@
  * offers each model those levels.
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Select } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ReactNode } from 'react'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
@@ -123,6 +123,11 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   const [baseURL, setBaseURL] = useState('')
   const [protocol, setProtocol] = useState(protocols[0] ?? '')
   const [keyDraft, setKeyDraft] = useState('')
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string | undefined>(undefined)
+  const [probeBusy, setProbeBusy] = useState(false)
+  const [probeOutcome, setProbeOutcome] = useState<{ readonly kind: 'ok'; readonly message: string } | { readonly kind: 'error'; readonly message: string } | undefined>(undefined)
+  const probeSeq = useRef(0)
+  const keyInputRef = useRef<HTMLInputElement>(null)
   const [models, setModels] = useState<readonly ModelDraft[]>([])
   const [busy, setBusy] = useState(false)
   const [listBusy, setListBusy] = useState(false)
@@ -214,16 +219,57 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   }
 
   const availableTemplates = CUSTOM_API_TEMPLATES.filter(item => protocols.includes(item.api))
+  const templatePlaceholderKeys = new Set(
+    CUSTOM_API_TEMPLATES.flatMap(item => item.placeholderKey === undefined ? [] : [item.placeholderKey]),
+  )
+
+  useEffect(() => {
+    probeSeq.current += 1
+    setProbeOutcome(undefined)
+  }, [normalizedBaseURL, protocol, keyValue])
 
   const applyTemplate = (template: CustomApiTemplate): void => {
+    setSelectedTemplateId(template.id)
     setRoute(uniqueRouteId(template.route, taken))
     setDisplayName(template.displayName)
     setProtocol(template.api)
     setBaseURL(template.baseURL)
-    if (template.placeholderKey !== undefined && keyDraft.trim().length === 0) {
-      setKeyDraft(template.placeholderKey)
+    const trimmedKey = keyDraft.trim()
+    if (template.placeholderKey !== undefined) {
+      if (trimmedKey.length === 0 || templatePlaceholderKeys.has(trimmedKey)) {
+        setKeyDraft(template.placeholderKey)
+      }
+    } else {
+      if (templatePlaceholderKeys.has(trimmedKey)) setKeyDraft('')
+      queueMicrotask(() => { keyInputRef.current?.focus() })
     }
     setFailure(undefined)
+  }
+
+  const testConnectivity = async (): Promise<void> => {
+    const seq = ++probeSeq.current
+    setProbeBusy(true)
+    setProbeOutcome(undefined)
+    try {
+      const outcome = await operations.discoverModels(NS, {
+        baseURL: normalizedBaseURL,
+        api: protocol,
+        ...keyValue.length === 0 ? {} : { apiKey: keyValue },
+      })
+      if (seq !== probeSeq.current) return
+      if (outcome.kind !== 'found') {
+        setProbeOutcome({ kind: 'error', message: outcome.message })
+        return
+      }
+      setProbeOutcome({
+        kind: 'ok',
+        message: outcome.models.length > 0
+          ? t('customConnectivityOk').replace('{count}', String(outcome.models.length))
+          : t('customConnectivityEmpty'),
+      })
+    } finally {
+      if (seq === probeSeq.current) setProbeBusy(false)
+    }
   }
 
   const create = async (): Promise<void> => {
@@ -252,7 +298,8 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
                 <button
                   key={item.id}
                   type="button"
-                  className={styles['presetChip']}
+                  aria-pressed={selectedTemplateId === item.id}
+                  className={`${styles['presetChip']} ${selectedTemplateId === item.id ? styles['presetChipActive'] : ''}`}
                   disabled={profileDisabled}
                   onClick={() => { applyTemplate(item) }}
                 >
@@ -332,6 +379,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
         <span className={styles['fieldLabel']}>{t('keyInput')}</span>
         <ApiKeyInput
           t={t}
+          inputRef={keyInputRef}
           value={keyDraft}
           placeholder={t('keyPlaceholder')}
           aria-label={t('keyInput')}
@@ -348,6 +396,26 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
         {keyFailure === undefined
           ? null
           : <p className={styles[keyMissing && !reported('key') ? 'advancedHint' : 'error']}>{t(keyFailure === 'keyBlank' ? 'keyBlankNew' : keyFailure)}</p>}
+        <div className={styles['connectivityRow']}>
+          <button
+            type="button"
+            className={styles['presetChip']}
+            disabled={disabled || probeBusy || normalizedBaseURL.length === 0 || baseUrlInvalid || keyFailure !== undefined}
+            onClick={() => { void testConnectivity() }}
+          >
+            {probeBusy ? t('customConnectivityTesting') : t('customConnectivityTest')}
+          </button>
+          {probeOutcome === undefined
+            ? null
+            : (
+              <p
+                role="status"
+                className={styles[probeOutcome.kind === 'error' ? 'error' : 'connectivityStatus']}
+              >
+                {probeOutcome.message}
+              </p>
+            )}
+        </div>
       </div>
       <ModelListEditor
         models={models}

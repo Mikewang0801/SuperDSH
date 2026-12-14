@@ -40,7 +40,12 @@ export function formatDeltaPct(value: number | null): string | null {
   return `${prefix}${rounded.toLocaleString('en-US')}%`
 }
 
-export function formatRecordsCsv(records: readonly UsageRecord[]): string {
+export interface ExportFormatOptions {
+  readonly hideCost?: boolean
+}
+
+export function formatRecordsCsv(records: readonly UsageRecord[], options: ExportFormatOptions = {}): string {
+  const hideCost = options.hideCost === true
   const header = [
     'sessionId',
     'seq',
@@ -55,7 +60,7 @@ export function formatRecordsCsv(records: readonly UsageRecord[]): string {
     'cacheWriteTokens',
     'outputTokens',
     'totalTokens',
-    'estimatedCostCny',
+    ...(hideCost ? [] : ['estimatedCostCny']),
   ].join(',')
 
   const escape = (raw: string | number | null): string => {
@@ -81,13 +86,44 @@ export function formatRecordsCsv(records: readonly UsageRecord[]): string {
     escape(rec.cacheWriteTokens),
     escape(rec.outputTokens),
     escape(rec.totalTokens),
-    escape(rec.costCny === null ? '' : rec.costCny.toFixed(6)),
+    ...(hideCost ? [] : [rec.costCny === null ? '' : rec.costCny.toFixed(6)]),
   ].join(','))
 
   return [header, ...lines].join('\n')
 }
 
-export function buildExportJson(data: UsageDashboardResponse): string {
+function redactCostRows<T extends { readonly costCny: number | null }>(
+  rows: readonly T[],
+): readonly (Omit<T, 'costCny'> & { readonly costCny: null })[] {
+  return rows.map(row => ({ ...row, costCny: null }))
+}
+
+export function buildExportJson(data: UsageDashboardResponse, options: ExportFormatOptions = {}): string {
+  if (options.hideCost === true) {
+    return JSON.stringify({
+      generatedAt: new Date(data.generatedAt).toISOString(),
+      range: data.range,
+      mode: data.mode,
+      costHidden: true,
+      sessionCount: data.sessionCount,
+      recordCount: data.recordCount,
+      summary: {
+        ...data.summary,
+        estimatedCostCny: null,
+        avgCostPerRequestCny: null,
+        cacheSavedCny: null,
+        deltas: { ...data.summary.deltas, costPct: null },
+        sparklines: { ...data.summary.sparklines, cost: [] },
+      },
+      breakdowns: {
+        model: redactCostRows(data.breakdowns.model),
+        project: redactCostRows(data.breakdowns.project),
+        mode: redactCostRows(data.breakdowns.mode),
+        kind: redactCostRows(data.breakdowns.kind),
+      },
+      records: redactCostRows(data.records),
+    }, null, 2)
+  }
   return JSON.stringify({
     generatedAt: new Date(data.generatedAt).toISOString(),
     range: data.range,

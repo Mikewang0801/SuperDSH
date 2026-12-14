@@ -9,7 +9,7 @@ import { z } from 'zod'
 
 const repository = 'Mikewang0801/SuperDSH'
 const releaseSchema = z.object({
-  tag_name: z.string(), published_at: z.string().datetime(), draft: z.literal(false), prerelease: z.literal(false),
+  tag_name: z.string(), published_at: z.iso.datetime(), draft: z.literal(false), prerelease: z.literal(false),
   body: z.string().nullable(), assets: z.array(z.object({
     name: z.string(), size: z.number().int().positive(), state: z.string(),
     browser_download_url: z.string(), digest: z.string().nullable().optional(),
@@ -19,6 +19,12 @@ const hashes = z.array(z.object({
   name: z.string(), size: z.number().int().positive(),
   sha512: z.string().regex(/^[A-Za-z0-9+/]{85}[AQgw]==$/u), sha256: z.string().regex(/^[a-f0-9]{64}$/u),
 }))
+
+/** electron-updater still requires the primary download fields alongside the full file list. */
+function updateInfo(version: string, releaseDate: string, files: UpdateInfo['files']) {
+  const [primary] = files
+  return { version, releaseDate, files, path: primary?.url ?? '', sha512: primary?.sha512 ?? '' }
+}
 
 /**
  * Select tag-pinned installer URLs for one GitHub release.
@@ -33,8 +39,7 @@ export function installerUpdateInfo(document: unknown, installedVersion: string,
   const release = releaseSchema.parse(document)
   const version = parseCalendarVersion(release.tag_name.slice(1))
   if (!version || release.tag_name !== 'v' + version.display) throw new Error('desktop update: invalid SuperDSH release tag')
-  const info = { version: version.runtime, releaseDate: release.published_at }
-  if (!gt(version.runtime, runtimeProductVersion(installedVersion))) return { ...info, files: [], path: '', sha512: '' }
+  if (!gt(version.runtime, runtimeProductVersion(installedVersion))) return updateInfo(version.runtime, release.published_at, [])
   const markers = [...(release.body ?? '').matchAll(/^<!-- dshu-installers-v1 (.+) -->$/gmu)]
   const marker = markers[0]?.[1]
   if (markers.length !== 1 || marker === undefined) throw new Error('desktop update: expected one installer checksum list in the release notes')
@@ -50,9 +55,7 @@ export function installerUpdateInfo(document: unknown, installedVersion: string,
     }
     return { url, size: receipt.size, sha512: receipt.sha512 }
   })
-  const primary = files[0]
-  if (!primary) throw new Error('desktop update: no installer for the selected target')
-  return { ...info, files, path: primary.url, sha512: primary.sha512 }
+  return updateInfo(version.runtime, release.published_at, files)
 }
 
 /** One installer entry of the release feed electron-builder publishes beside the assets. */
@@ -75,7 +78,15 @@ function installerAssetNames(tag: string, platform: ProviderRuntimeOptions['plat
   throw new Error(`desktop update: unsupported installer target ${platform}-${arch}`)
 }
 
-/** Read the static release feed without trusting URLs outside the public SuperDSH release. */
+/**
+ * Read one static release feed into updater metadata without trusting URLs outside the public SuperDSH release.
+ * @param document - Parsed `latest*.yml` published with the current release.
+ * @param installedVersion - Local runtime version used to exclude downgrades.
+ * @param platform - Platform of the installed application.
+ * @param arch - Architecture of the installed application.
+ * @returns Tag-pinned installers, or empty files when already up to date.
+ * @throws Error for malformed versions, missing installers, duplicates or mismatched download URLs.
+ */
 export function feedUpdateInfo(document: unknown, installedVersion: string,
   platform: ProviderRuntimeOptions['platform'], arch: string): UpdateInfo {
   const feed = feedSchema.parse(document)
@@ -93,8 +104,7 @@ export function feedUpdateInfo(document: unknown, installedVersion: string,
   if (tags.size !== 1 || !version || tag !== 'v' + version.display || feed.version !== version.runtime) {
     throw new Error('desktop update: inconsistent release feed version')
   }
-  const info = { version: version.runtime, releaseDate: '' }
-  if (!gt(version.runtime, runtimeProductVersion(installedVersion))) return { ...info, files: [], path: '', sha512: '' }
+  if (!gt(version.runtime, runtimeProductVersion(installedVersion))) return updateInfo(version.runtime, '', [])
   const base = `https://github.com/${repository}/releases/download/${tag}/`
   const files = installerAssetNames(tag, platform, arch).map((name) => {
     const matches = feed.files.filter(file => file.url === base + name)
@@ -102,9 +112,7 @@ export function feedUpdateInfo(document: unknown, installedVersion: string,
     if (matches.length !== 1 || !file) throw new Error('desktop update: expected one release feed installer for ' + name)
     return file
   })
-  const [primary] = files
-  if (!primary) throw new Error('desktop update: no installer for the selected target')
-  return { ...info, files, path: primary.url, sha512: primary.sha512 }
+  return updateInfo(version.runtime, '', files)
 }
 
 function isFallbackApiError(error: unknown): boolean {
@@ -136,7 +144,7 @@ export class GithubInstallerProvider extends Provider<UpdateInfo> {
       const feedUrl = new URL(`https://github.com/${repository}/releases/latest/download/${feedName}`)
       return feedUpdateInfo(load(await this.httpRequest(feedUrl, headers) ?? ''), installed, platform, arch)
     }
-    // A successful HTTP response with invalid metadata must fail, not fall back.
+    // A response with an invalid checksum must fail even if a second source is available.
     return installerUpdateInfo(JSON.parse(raw ?? 'null'), installed, platform, arch)
   }
 

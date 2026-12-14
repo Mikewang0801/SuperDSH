@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { EventEmitter } from 'node:events'
+import http from 'node:http'
 import https from 'node:https'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -31,6 +32,7 @@ import {
   readStandardSourceManifest,
   registerMarketRoutes,
 } from '../src/host/routes.js'
+import { resolveEnvHttpsProxy } from '../src/network/proxy-tunnel.js'
 import {
   CatalogNetworkError,
   createCachedCatalogHttpClient,
@@ -2279,5 +2281,44 @@ describe('restricted HTTP boundary', () => {
     await expect(restrictedHttpClient.getJson(url, AbortSignal.timeout(250))).rejects.toMatchObject({
       code: 'blocked-address',
     })
+  })
+
+  it('resolves env HTTPS proxies and respects NO_PROXY exclusions', () => {
+    const target = new URL('https://registry.npmjs.org/dsh-plugin')
+    expect(resolveEnvHttpsProxy(target, { https_proxy: 'http://127.0.0.1:7890' })?.href).toBe('http://127.0.0.1:7890/')
+    expect(resolveEnvHttpsProxy(target, { ALL_PROXY: 'http://127.0.0.1:7891' })?.href).toBe('http://127.0.0.1:7891/')
+    expect(resolveEnvHttpsProxy(target, { HTTPS_PROXY: 'http://127.0.0.1:7890', NO_PROXY: '.npmjs.org' })).toBeUndefined()
+    expect(resolveEnvHttpsProxy(target, { HTTPS_PROXY: 'http://127.0.0.1:7890', no_proxy: 'registry.npmjs.org:8443' })?.href).toBe('http://127.0.0.1:7890/')
+    expect(resolveEnvHttpsProxy(target, { HTTPS_PROXY: 'socks5://127.0.0.1:7890' })).toBeUndefined()
+  })
+
+  it('tunnels HTTPS requests through env HTTP CONNECT proxies while still blocking private IP literals', async () => {
+    const connectAuthorities: string[] = []
+    const proxyServer = http.createServer((_req, res) => {
+      res.writeHead(405).end()
+    })
+    proxyServer.on('connect', (req, socket) => {
+      connectAuthorities.push(req.url ?? '')
+      socket.write('HTTP/1.1 502 Bad Gateway\r\n\r\n')
+      socket.destroy()
+    })
+    await new Promise<void>(resolve => proxyServer.listen(0, '127.0.0.1', () => resolve()))
+    const address = proxyServer.address()
+    if (!address || typeof address === 'string') throw new Error('proxy server address missing')
+    const previousHttpsProxy = process.env['HTTPS_PROXY']
+    process.env['HTTPS_PROXY'] = `http://127.0.0.1:${address.port}`
+    try {
+      await expect(restrictedHttpClient.getJson('https://127.0.0.1/catalog.json', AbortSignal.timeout(500))).rejects.toMatchObject({
+        code: 'blocked-address',
+      })
+      expect(connectAuthorities).toEqual([])
+
+      await expect(restrictedHttpClient.getJson('https://registry.npmjs.org/catalog.json', AbortSignal.timeout(1000))).rejects.toThrow(/proxy CONNECT refused: 502/u)
+      expect(connectAuthorities).toEqual(['registry.npmjs.org:443'])
+    } finally {
+      if (previousHttpsProxy === undefined) delete process.env['HTTPS_PROXY']
+      else process.env['HTTPS_PROXY'] = previousHttpsProxy
+      await new Promise<void>(resolve => proxyServer.close(() => resolve()))
+    }
   })
 })

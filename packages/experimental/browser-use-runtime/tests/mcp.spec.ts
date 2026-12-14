@@ -19,7 +19,9 @@ import { PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import Llm, { LlmAdapter, type ToolCallId, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
-import Sessions, { type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import Sessions from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import Agents from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentHandle } from '@deepseek-ai/dsh-agent'
@@ -90,7 +92,7 @@ async function load(exclusive = false, mode?: string, toolCallTimeoutMs?: number
   const modules = new Map<string, unknown>([
     ['browserUse', BrowserUse], ['prompt', SystemPrompt], ['tools', Tools], ['llm', Llm],
     ...rootRegistry === 'native' ? [['toolRegistry', NativeToolRegistry] as const] : [['ptcRuntime', PresentationRuntime] as const, ['toolRegistry', PtcToolRegistry] as const],
-    ['sessions', Sessions], ['agents', Agents], ['loop', AgentLoop], ['projections', Projections],
+    ['sessions', Sessions], ['sessionData', PersistedSessionDataService], ['agents', Agents], ['loop', AgentLoop], ['projections', Projections],
     ['fs', LocalFileSystem], ['workingDirectory', WorkingDirectory],
     ['model', { inject: ['llm'], apply(ctx: Context) { ctx.effect(() => ctx.llm.registerAdapter(['fixture'], model)) } }],
     ['browser', { inject: ['browserUse', 'agents', 'tools', 'systemPrompt', 'workingDirectory'], apply(ctx: Context) {
@@ -191,6 +193,7 @@ it('waits for SystemPrompt and ToolRuntime before reserving the provider', async
   const ctx = new Context()
   contexts.push(ctx)
   await ctx.plugin(BrowserUse)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(Projections)
   await ctx.plugin(Agents)
   provideWorkingDirectoryFixture(ctx)
@@ -736,5 +739,66 @@ describe('Session MCP Loader composition', () => {
     expect((await warm(ctx, future.agent)).tools.some(tool => tool.name === TOOL)).toBe(true)
     expect((await execute(ctx, existing.agent)).isError).toBe(true)
     expect((await execute(ctx, future.agent)).isError).toBe(false)
+  })
+})
+
+describe('independent proxy', () => {
+  const PROXIED = { name: 'BrowserSessionError', code: 'BROWSER_PROXY_UNROUTED' }
+
+  /** A security proxy whose settings the test changes between calls; it issues no listener. */
+  function provideProxy(ctx: Context, enabled: boolean) {
+    const settings = { enabled }
+    const proxy: Pick<Context['securityProxy'], 'get' | 'route'> = {
+      get: vi.fn(async () => ({ settings: { enabled: settings.enabled } } as Awaited<ReturnType<Context['securityProxy']['get']>>)),
+      route: vi.fn(() => ({ sessionId: brandString<SessionId>('first'), preset: 'security', tool: 'browser-fixture' })),
+    }
+    ctx.provide('securityProxy', proxy as Context['securityProxy'])
+    return { settings, proxy }
+  }
+
+  /** Fixture events; a conversation that never started a server leaves no file. */
+  async function recorded(root: string) {
+    try { return await events(root) }
+    catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return []
+      throw error
+    }
+  }
+
+  it('starts no browser server for a covered conversation and refuses its browser calls', async () => {
+    const { ctx, root, model } = await load(false)
+    registerIndependentTool(ctx)
+    const { proxy } = provideProxy(ctx, true)
+    const first = await ctx.agents.create({ sessionId: brandString<SessionId>('first'), agentOptions: { provider: 'fixture', model: 'fixture' } })
+    expect(proxy.route).toHaveBeenCalledExactlyOnceWith(first.agent, 'browser-fixture')
+    const prompt = await warm(ctx, first.agent)
+    expect(prompt.tools.map(tool => tool.name)).toEqual(['unrelated'])
+    expect(prompt.sections.some(section => section.name === 'mcp:browser-fixture')).toBe(false)
+    first.agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Visit the fixture.' }], source: { kind: 'user' } }))
+    await first.agent.whenIdle()
+    expect(model.requests.map(request => request.tools?.map(tool => tool.name))).toEqual([['unrelated']])
+    expect((await execute(ctx, first.agent)).error?.info).toEqual(PROXIED)
+    expect((await resource(ctx, first.agent)).error?.info).toEqual(PROXIED)
+    expect((await execute(ctx, first.agent, 'unrelated')).isError).toBe(false)
+    expect(await recorded(root)).toEqual([])
+  })
+
+  it('refuses the browser of a conversation that enables the proxy after its server started', async () => {
+    const { ctx } = await load(false)
+    const { settings } = provideProxy(ctx, false)
+    const first = await ctx.agents.create({ sessionId: brandString<SessionId>('first') })
+    expect((await execute(ctx, first.agent)).isError).toBe(false)
+    settings.enabled = true
+    expect((await execute(ctx, first.agent)).error?.info).toEqual(PROXIED)
+    expect((await resource(ctx, first.agent)).error?.info).toEqual(PROXIED)
+  })
+
+  it('leaves the route unread while the proxy is off', async () => {
+    const { ctx } = await load(false)
+    const { proxy } = provideProxy(ctx, false)
+    const first = await ctx.agents.create({ sessionId: brandString<SessionId>('first') })
+    expect((await execute(ctx, first.agent)).isError).toBe(false)
+    expect(proxy.route).not.toHaveBeenCalled()
+    expect((await warm(ctx, first.agent)).tools.some(tool => tool.name === TOOL)).toBe(true)
   })
 })

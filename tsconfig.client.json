@@ -14,6 +14,18 @@
     "types": ["node"]
   },
   "include": [
+    // These built Web checks import the browser test runtime and its Client Context.
+    "apps/web/tests/desktop-boot.spec.ts",
+    "apps/web/tests/assembled-*.ts",
+    "apps/web/tests/built-boot.expected.e2e.ts",
+    "apps/web/tests/command-image-envelope.expected.e2e.ts",
+    "apps/web/tests/home-path-tilde.expected.e2e.ts",
+    "apps/web/tests/image-display.expected.e2e.ts",
+    "apps/web/tests/max-tokens-notice.expected.e2e.ts",
+    "apps/web/tests/search-card.expected.e2e.ts",
+    "apps/web/tests/submission-echo.e2e.ts",
+    "apps/web/tests/todo-row.expected.e2e.ts",
+    "apps/web/tests/trajectory-image-display.expected.e2e.ts",
     // The native/renderer keyboard fixture imports only these Cordis-free Desktop modules.
     "apps/desktop/tests/keyboard.spec.ts",
     "apps/desktop/src/keyboard.ts",
@@ -60,6 +72,11 @@
     "packages/client/*/tests/**/*.host.ts"
   ],
   "references": [
+    { "path": "./packages/experimental/client-ui-environment/tsconfig.client.json" },
+    { "path": "./packages/client/ui-react" },
+    { "path": "./packages/experimental/client-ui-im-connector/tsconfig.client.json" },
+    { "path": "./packages/host/directory-picker-auto/tsconfig.client.json" },
+    { "path": "./packages/experimental/session-auto-resume/tsconfig.client.json" },
     { "path": "./packages/client/ui-action-cards" },
     { "path": "./packages/client/ui-creation-recommendations" },
     { "path": "./packages/experimental/client-ui-connectors/tsconfig.client.json" },
@@ -103,7 +120,7 @@
     { "path": "./packages/experimental/inspector/tsconfig.client.json" },
     { "path": "./packages/experimental/liveshare-protocol/tsconfig.client.json" },
     { "path": "./packages/experimental/liveshare/tsconfig.client.json" },
-    { "path": "./packages/experimental/client-ui-sidechat" },
+    { "path": "./packages/experimental/client-ui-sidechat/tsconfig.client.json" },
     { "path": "./packages/experimental/session-inspector" },
     { "path": "./packages/experimental/client-ui-forge/tsconfig.client.json" },
     { "path": "./packages/client/config" },
@@ -133,7 +150,7 @@
     { "path": "./packages/client/ui-approval" },
     { "path": "./packages/client/ui-chat/tsconfig.client.json" },
     { "path": "./packages/client/ui-conversation/tsconfig.client.json" },
-    { "path": "./packages/client/ui-tool" },
+    { "path": "./packages/client/ui-tool/tsconfig.client.json" },
     { "path": "./packages/client/ui-deliverables/tsconfig.client.json" },
     { "path": "./packages/client/ui-workflow-run" },
     { "path": "./packages/client/ui-workspace/tsconfig.client.json" },
@@ -170,7 +187,7 @@
     { "path": "./packages/client/ui-settings-session-log" },
     { "path": "./packages/client/ui-settings-subagent" },
     { "path": "./packages/client/ui-settings-web-search" },
-    { "path": "./packages/client/ui-user-questions" },
+    { "path": "./packages/client/ui-user-questions/tsconfig.client.json" },
     { "path": "./packages/client/ui-trajectory/tsconfig.client.json" },
     { "path": "./packages/experimental/deepseek-chat-import/tsconfig.client.json" },
     { "path": "./packages/session-query/session-log-export/tsconfig.client.json" },

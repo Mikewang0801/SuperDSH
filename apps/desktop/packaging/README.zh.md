@@ -113,6 +113,8 @@ macOS 正式发布和本地未签名 DMG 都通过 [electron-builder 配置](../
 
 ## 未签名 Windows 测试安装包
 
+打包机的 PATH 需提供 .NET SDK 10 或更高版本，以编译 Windows 电脑操作辅助程序。安装器将辅助程序及其配套文件放在 ASAR 外。覆盖升级时，验证新版本能重开和续写未压缩与 zstd 压缩的 V4 会话，并保留原有的输入预测和审计事件。
+
 在 Windows x64 上，使用完整的未签名打包命令进行本地安装测试：
 
 ```sh
@@ -239,7 +241,9 @@ Windows 前置检查和 `--check` 先用 `vswhere` 定位 Visual Studio，再在
 
 独立的 `runtime/primary-runtime/third-party-runtime.json` 清点 Node、pnpm、Kuna 与 Python，记录嵌套声明及每个已安装 Python 包的元数据、声明文件和摘要。[共享运行时构建器](../../../packages/skill/tool-workspace-dependencies/README.zh.md#use-this-package)会拒绝缺失或版本不符的已声明发行包。清单不代表许可兼容性或全部内嵌组件署名已核清。Electron 和安装器声明另行审查。
 
-Desktop 在本地打包工作区包，并通过目标捆绑的 Node 和 pnpm 安装外部依赖。[Desktop 文件策略](../scripts/runtime-file-policy.ts)随后在签名和完整性封装前过滤不可变的 `resources/app.asar/dsh/node_modules` 副本。它排除版本控制 .gitkeep 占位文件、TypeScript 声明、已识别的 JavaScript/CSS/TypeScript source map、TypeScript 构建缓存、Domino 测试目录及 Yarn 开发元数据、选定的原生编译器输出和其他平台的 node-pty 预构建文件。非 Windows 目标还会排除 `node-pty/third_party/conpty`；Windows 目标保留该目录。它保留运行时 JavaScript、目标平台的原生模块及其 DLL/EXE 辅助文件、WASM、未知资源、许可证和 notices。依赖清单在完整性封装前经过 electron-builder 的元数据清理，确保归档保持已记录的字节。该策略不修改 npm tarball、捆绑的包管理器或用户安装的插件文件。
+Desktop 在本地打包工作区包，并通过目标捆绑的 Node 和 pnpm 安装外部依赖。[Desktop 文件策略](../scripts/runtime-file-policy.ts)随后在签名和完整性封装前过滤不可变的 `resources/app.asar/dsh/node_modules` 副本。它排除普通的 `.gitkeep` 占位文件、TypeScript 声明、已识别的 JavaScript/CSS/TypeScript source map、TypeScript 构建缓存、Domino 测试目录及 Yarn 开发元数据、选定的原生编译器输出和其他平台的 node-pty 预构建文件。非 Windows 目标还会排除 `node-pty/third_party/conpty`；Windows 目标保留该目录。它保留运行时 JavaScript、目标平台的原生模块及其 DLL/EXE 辅助文件、WASM、未知资源、许可证和 notices。依赖清单在完整性封装前经过 electron-builder 的元数据清理，确保归档保持已记录的字节。该策略不修改 npm tarball、捆绑的包管理器或用户安装的插件文件。
+
+`@deepseek-ai/dsh-workspace-changes` 中两份 `snapshot-metadata/*/refs/.keep` 保留 Git 需要的目录。桌面包把两套元数据解包到 `app.asar` 旁。[成品冒烟检查](../scripts/verify-snapshot-metadata.ts) 使用独立索引和对象目录调用 Git，核对 SHA-1 和 SHA-256 空树的对象 ID。
 
 [Electron 外壳文件清单](../scripts/electron-builder-config.mjs)从单独收集的 `resources/app.asar/node_modules` 依赖中排除已识别的 JavaScript/CSS/TypeScript source map 和 TypeScript 构建缓存。这些排除规则保留运行时代码、原生模块、WASM、数据文件（包括普通 `.map` 资源）、许可证和 notices；[外壳归档测试](../tests/shell-file-selection.spec.ts)检查保留文件的字节和排除项。
 
@@ -255,7 +259,7 @@ Windows 发布验收还需在 Desktop 构建后手动运行[目录和替换检�
 pwsh -NoProfile -File apps/desktop/scripts/smoke-windows.ps1 -Makensis $Makensis -SevenZip $SevenZip -PluginDir $PluginDir -FrameLibrary apps/desktop/.desktop-build/targets/win-x64/installer-ui/window-frame.dll
 ```
 
-Windows 安装器在启动时和选定目标目录后检查应用是否正在运行，通过检查后才将新版本解压到安装目录旁边。通过同卷目录改名替换前，安装器会再次检查。运行中的应用会阻止安装；更新启动允许等待应用退出，最长十秒。替换时，安装器只会移走已登记的安装目录。若解压期间新目标目录出现文件，安装会停止并保留这些文件。同路径升级在替换成功前保留旧目录；解压失败时旧版不变，替换失败时尝试恢复旧目录。安装器在启动前清理旧版备份。强制结束安装器或断电可能留下 `.new-*` 或 `.old-*` 目录。迁移时请选择独立于已登记安装目录的路径。新载荷就位后，安装器才会运行旧卸载器。
+Windows 安装器在将新版本解压到安装目录旁边之前检查应用是否正在运行，通过同卷目录改名替换前会再次检查。交互式运行会询问是否关闭正在运行的应用，应用退出后才继续；静默运行以退出码 2 拒绝。更新启动会先等待受影响应用退出，最长十秒。替换时，安装器只会移走已登记的安装目录。若解压期间新目标目录出现文件，安装会停止并保留这些文件。同路径升级在替换成功前保留旧目录；解压失败时旧版不变，替换失败时尝试恢复旧目录。安装器在启动前清理旧版备份。强制结束安装器或断电可能留下 `.new-*` 或 `.old-*` 目录。迁移时请选择独立于已登记安装目录的路径。新载荷就位后，安装器才会运行旧卸载器。
 
 Windows 安装器在打包准备阶段用已发行的日期版本检验原生版本比较器，覆盖当天首个版本（`.0`）。已安装版本无效或目标版本更低时，安装器在替换文件前以退出码 `2` 停止。更新缓存可写时，最近一次拦截原因（`invalid-version` 或 `downgrade`）及目标版本写入 `installer-logs/version-check.log`，静默更新也会记录。
 
@@ -296,6 +300,8 @@ Windows 并行准备 Electron 和 primary-runtime；macOS 串行准备二者。�
 打包进程环境中的 `DSH_DESKTOP_PACKAGE_CACHE_DIR` 为共享的 `downloads` 和 `pnpm-store` 缓存指定非空绝对目录；省略时使用 `.desktop-build`。临时安装项目、lockfile 和配置仍逐次独立创建。运行时安装校验 store 完整性并复制包文件，防止后续签名修改缓存字节；清理时保留这些缓存。两个打包工作流使用 `runner.tool_cache/dsh-desktop-package-cache`；Windows 仓库依赖安装使用工作区盘根目录下独立的 `.pnpm-store`。两次安装日志均标明各自的 store 并报告包复用情况。可写缓存仅供可信构建任务共享；完整性校验不能隔离不可信的写入者。仅在没有任务使用缓存时清理。缓存磁盘用量由操作者管理，不自动淘汰。
 
 Desktop [补丁策略](../scripts/runtime-patch-policy.ts) 将每份工作区补丁明确归为共享、仅工作区或仅运行时。共享项复用根目录补丁字节，并对照根锁文件校验 hash；仅运行时项使用仓库内的独立文件，不改变工作区安装。仅工作区补丁用于构建工具或已嵌入客户端 bundle 的依赖。未分类或过期的条目、文件缺失、hash 改变、解析版本不兼容，以及仅工作区包进入运行时，都会阻止打包。[准备脚本](../scripts/prepare-runtime-patches.ts) 只写入临时项目；pnpm 负责应用选中的补丁，应用失败时会报错。
+
+IM 组合包在 Host 解析 Markdown 链接，因此桌面运行时和工作区使用相同的 mdast 与 micromark 自动链接补丁。
 
 Desktop 依赖 overrides 在补丁策略模块中单独声明，不从补丁版本推导。pi-ai 约束使运行时版本保持在共享补丁已验证的版本。受保护终端提供方和 `@microsoft/mxc-sdk@1.0.1` 均使用已验证的 `node-pty@1.2.0-beta.15` 补丁；出现第二个未修补的 PTY 版本会阻止打包。CLI 打包安装测试及其他交付流程保留各自的配置。
 

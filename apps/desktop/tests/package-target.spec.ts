@@ -4,6 +4,7 @@ import {
   desktopElectronBuilderEnvironment,
   parseDesktopPackageInvocation,
   resolveDesktopPackageTarget,
+  resolveRequestedBuildVersion,
   withoutDesktopUploadCredentials,
   withoutWindowsSigningEnvironment,
 } from '../scripts/package-target.ts'
@@ -164,4 +165,13 @@ it('allows skipping notarization only for signed macOS packages', () => {
     expect(() => parseDesktopPackageInvocation(['mac-arm64', '--skip-notarization', flag], 'darwin', 'arm64')).toThrow(/requires a signed macOS build/u)
   }
   expect(() => parseDesktopPackageInvocation(['win-x64', '--skip-notarization'], 'win32', 'x64')).toThrow(/requires a signed macOS build/u)
+})
+
+it('honors DSH_DESKTOP_BUILD_VERSION env when --build-version CLI flag is omitted', async () => {
+  const invocation = parseDesktopPackageInvocation(['win-x64', '--unsigned'], 'win32', 'x64')
+  await expect(resolveRequestedBuildVersion(
+    invocation,
+    '2026.12.12.0',
+    { DSH_DESKTOP_BUILD_VERSION: '2026.12.13.2' },
+  )).resolves.toBe('2026.1213.2')
 })

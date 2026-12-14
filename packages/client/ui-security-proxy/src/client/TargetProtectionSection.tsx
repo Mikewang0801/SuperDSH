@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from 'react'
 import { Button, DisclosureRow, IconDataOutlineMedium, StateDot, Switch, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { TargetProtectionSettingsUpdate } from '@deepseek-ai/dsh-target-protection/settings'
+import type { TargetProtectionSettingsUpdate } from '@deepseek-ai/dsh-target-protection/types'
 import type { TargetPreferences, TargetRule, TargetRuleId } from '@deepseek-ai/dsh-target-protection/types'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import type { TargetSettingsView } from './target-protection-controller.ts'
@@ -14,8 +14,10 @@ import css from './TargetProtectionSection.module.css'
 interface TargetProtectionInjected {
   hooks: { targetSettings: SnapshotStore<TargetSettingsView> }
   load(): void
+  loadBindings(): void
   save(update: TargetProtectionSettingsUpdate): Promise<boolean>
   updateCountry(): void
+  switchAssembly(action: 'enable' | 'disable'): Promise<boolean>
 }
 
 /** Props supplied by the mode configuration slot. */
@@ -29,27 +31,35 @@ function newRule(): TargetRule {
     enabled: true, protection: 'full', match: 'host', address: '' }
 }
 
-/** Render stored rules and stage changes for a version-checked save. */
-export function TargetProtectionSection({ modeId, useTargetSettings, load, save, updateCountry, t }: TargetProtectionSectionProps) {
+/** Render stored rules and stage changes for a version-checked save, and switch the guarded rows for the owner. */
+export function TargetProtectionSection({
+  modeId, useTargetSettings, load, loadBindings, save, updateCountry, switchAssembly, t,
+}: TargetProtectionSectionProps) {
   const view = useTargetSettings(value => value)
   const titleId = useId()
   const [draft, setDraft] = useState<Draft | null>(null)
   const [editor, setEditor] = useState<{ rule: TargetRule; existing: boolean; base: Draft } | null>(null)
   const [coverageOpen, setCoverageOpen] = useState(false)
+  const [confirm, setConfirm] = useState<'enable' | 'disable' | null>(null)
+  useEffect(() => { setConfirm(null) }, [view.generation, modeId, view.assembly?.state])
   useEffect(() => { if (modeId === 'security') load() }, [load, modeId])
   if (modeId !== 'security') return null
 
   const state = view.value
+  const assembly = view.assembly
   const routes = state?.routes
   const execution = state?.execution
   const databases = execution?.databases
   const ssh = execution?.ssh
+  const hasBindings = (ssh?.connections ?? 0) > 0 || Object.values(databases ?? {}).some(count => typeof count === 'number' && count > 0)
   const missingRoute = routes !== undefined && (!routes.webFetch || !routes.independentProxy)
   const preferences = draft?.preferences ?? state?.snapshot.preferences
   const connectionChanged = draft !== null && draft.generation !== view.generation
   const revisionChanged = draft !== null && state !== null && draft.expectedRevision !== state.snapshot.revision
   const stage = (change: (value: TargetPreferences) => TargetPreferences): void => {
+    /* v8 ignore next -- every control that stages a change is disabled under these conditions. */
     if (state === null || view.saving || view.updatingCountry || connectionChanged || revisionChanged) return
+    setConfirm(null)
     setDraft((current) => {
       const base = current ?? {
         expectedRevision: state.snapshot.revision, preferences: state.snapshot.preferences, generation: view.generation,
@@ -58,33 +68,71 @@ export function TargetProtectionSection({ modeId, useTargetSettings, load, save,
     })
   }
   const commit = (): void => {
+    /* v8 ignore next -- Save renders only with a draft and is disabled under the other conditions. */
     if (draft === null || state === null || connectionChanged || revisionChanged || missingRoute) return
     void save({ expectedRevision: draft.expectedRevision, preferences: draft.preferences }).then((ok) => { if (ok) setDraft(null) })
   }
   const discard = (): void => { setDraft(null); setEditor(null); load() }
-  const busy = view.saving || view.updatingCountry || view.loading
+  const busy = view.saving || view.updatingCountry || view.loading || view.switching
   const editingDisabled = busy || state === null || connectionChanged || revisionChanged || missingRoute
+  const switchable = assembly !== null && assembly.state === 'off' && assembly.problems.length === 0
+  const turnOff = (): void => {
+    setConfirm(null)
+    void switchAssembly('disable')
+  }
   const edit = (rule: TargetRule, existing: boolean): void => {
+    /* v8 ignore next -- Add and Edit stay disabled until the rules arrive. */
     if (state === null) return
     const base = draft ?? {
       preferences: state.snapshot.preferences, expectedRevision: state.snapshot.revision, generation: view.generation,
     }
+    setConfirm(null)
     setEditor({ rule, existing, base })
   }
   const country = state?.country
-  const protection = state?.protection.state ?? 'unavailable'
-  const problem = connectionChanged ? 'target.connectionChanged' : revisionChanged ? 'target.failure.conflict'
+  const protection = state?.protection?.state ?? 'unavailable'
+  // The assembly block explains a Host that reports why the rules are absent.
+  const failure = view.failure === 'notMounted' && assembly !== null ? null
     : view.failure === null ? null : `target.failure.${view.failure}` as const
+  const problem = connectionChanged ? 'target.connectionChanged' : revisionChanged ? 'target.failure.conflict' : failure
 
   return <section className={shared.section} aria-labelledby={titleId} aria-busy={busy}>
     <div className={css.heading}>
       <div><h3 id={titleId} className={shared.title}>{t('target.title')}</h3>
         <p className={shared.intro}>{t('target.intro')}</p>
       </div>
-      <Button variant="outline" size="sm" disabled={busy} onClick={load}>{t('target.refresh')}</Button>
+      <div className={shared.actions}>
+        {assembly?.state === 'on' && assembly.problems.length === 0 && draft === null && editor === null && (confirm === 'disable'
+          ? <>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => { setConfirm(null) }}>{t('target.cancel')}</Button>
+            <Button size="sm" variant="primary" disabled={busy} onClick={turnOff}>{t('target.assembly.confirmDisable')}</Button>
+          </>
+          : <Button size="sm" variant="outline" disabled={busy} onClick={() => { setConfirm('disable') }}>{t('target.assembly.disable')}</Button>)}
+        <Button variant="outline" size="sm" disabled={busy} onClick={load}>{t('target.refresh')}</Button>
+      </div>
     </div>
+    {confirm === 'disable' && draft === null && editor === null && <p className={shared.hint} role="status">{t('target.assembly.confirmDisableHint')}</p>}
     {view.loading && state === null && <p className={shared.hint}>{t('target.loading')}</p>}
     {problem !== null && <p className={view.failure === 'notMounted' ? shared.hint : shared.error} role="status">{t(problem)}</p>}
+    {view.switchDetail !== null && <p className={shared.error}>{view.switchDetail}</p>}
+    {assembly !== null && (assembly.state !== 'on' || assembly.problems.length > 0) && <div className={shared.coverage}>
+      {assembly.state !== 'on' && <p className={shared.hint}>{t(assembly.state === 'off' ? 'target.assembly.off' : 'target.assembly.partial')}</p>}
+      {assembly.problems.map(issue => <p key={issue.row + issue.problem} className={shared.error}>
+        {t(`target.assembly.problem.${issue.problem}`, { row: issue.row })}</p>)}
+      {assembly.state === 'off' && <div className={shared.actions}>
+        {confirm === 'enable' && <>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => { setConfirm(null) }}>{t('target.cancel')}</Button>
+          <p className={shared.hint} role="status">{t('target.assembly.confirmEnableHint')}</p>
+        </>}
+        <Button size="sm" variant={confirm === 'enable' ? 'primary' : 'outline'} disabled={busy || !switchable}
+          onClick={() => {
+            if (confirm !== 'enable') { setConfirm('enable'); return }
+            setConfirm(null)
+            void switchAssembly('enable')
+          }}>
+          {t(confirm === 'enable' ? 'target.assembly.confirmEnable' : 'target.assembly.enable')}</Button>
+      </div>}
+    </div>}
     {state !== null && <div className={shared.coverage}>
       <div className={shared.row}>
         <div><span>{t('target.mainland')}</span>
@@ -94,7 +142,7 @@ export function TargetProtectionSection({ modeId, useTargetSettings, load, save,
             <span className={shared.muted}>{t('target.revision', { revision: state.snapshot.revision })}</span>
           </div>
         </div>
-        <Switch label={t('target.mainland')} checked={preferences?.mainlandEnabled ?? false} disabled={editingDisabled}
+        <Switch label={t('target.mainland')} checked={(draft?.preferences ?? state.snapshot.preferences).mainlandEnabled} disabled={editingDisabled}
           onChange={(mainlandEnabled) => { stage(value => ({ ...value, mainlandEnabled })) }} />
       </div>
       {routes !== undefined && <dl className={css.routes}>
@@ -140,6 +188,24 @@ export function TargetProtectionSection({ modeId, useTargetSettings, load, save,
         {ssh !== undefined && ssh.pathProtectedConnections > 0 &&
           <p className={shared.hint}>{t('target.execution.sshPaths', { count: ssh.pathProtectedConnections })}</p>}
         <p className={shared.hint}>{t('target.execution.databaseHint')}</p>
+        {hasBindings && state.bindingImportAvailable && <div className={css.bindings}>
+          <Button variant="outline" size="sm" disabled={editingDisabled} onClick={loadBindings}>
+            {t('target.execution.loadBindings')}
+          </Button>
+          {state.bindings?.length === 0 && <p className={shared.hint}>{t('target.execution.noBindings')}</p>}
+          {state.bindings?.map(({ name, provider, selector }) => {
+            const address = [selector.address, selector.port, selector.database].filter(value => value !== undefined).join(' · ')
+            const selected = preferences?.rules.find(rule => rule.match === selector.match && rule.address === selector.address
+              && rule.port === selector.port && rule.database === selector.database)
+            return <div key={JSON.stringify([provider, name, address])} className={css.binding}>
+              <span>{t(`target.execution.${provider}`)} · {name}<code>{address}</code></span>
+              <Button variant="outline" size="sm" disabled={editingDisabled} onClick={() => {
+                edit(selected ?? { ...newRule(), name: name.slice(0, 100), kind: provider === 'ssh' ? 'server' : 'database',
+                  ...selector }, selected !== undefined)
+              }}>{t(selected ? 'target.edit' : 'target.execution.useBinding')}</Button>
+            </div>
+          })}
+        </div>}
       </DisclosureRow>}
       {missingRoute && <p className={shared.hint} role="status">{t('target.routesRequired')}</p>}
       <div className={shared.status}>

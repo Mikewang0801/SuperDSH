@@ -3,12 +3,14 @@ import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type { Context } from '@deepseek-ai/cordis'
 import { ACCOUNT_QUOTA_EXCEEDED_CODE, APP_IDENTITY, LlmError, QUOTA_EXCEEDED_CODE } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
+import type {} from '@deepseek-ai/dsh-deepseek-auth'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import {
   catalogModelInfo, createModelListingCache, refuseListedModel, registerDeepSeekProvider, requestModelListing, resolveAdapterOptions,
-  resolveListedCatalog, rejectDeepSeekAccountToken, resolveDeepSeekAccountToken,
+  resolveListedCatalog,
 } from '@deepseek-ai/dsh-llm-deepseek'
 import type { DeepSeekRequestAuth, ListedCatalog, ListingView, ModelListing, ResolvedDeepSeekOptions } from '@deepseek-ai/dsh-llm-deepseek'
+import { cancelAccountTasks, installAccountTaskCancellation } from './account-tasks.ts'
 import { Config, plainAccountOptions, resolveAccountOptions } from './config.ts'
 
 export { Config, plainAccountOptions, resolveAccountOptions } from './config.ts'
@@ -16,8 +18,6 @@ export const name = 'llm-deepseek-account'
 export const inject = ['llm']
 
 const PROVIDER = 'deepseek-account'
-/** Header carrying the account token on Messages, Files, and model-listing requests. */
-const TOKEN_HEADER = 'x-dsh-auth-token'
 /** Console tag of listing diagnostics; product profiles mount no console exporter for `ctx.logger`. */
 const LOG_TAG = '[llm-deepseek-account]'
 
@@ -30,27 +30,43 @@ export function apply(ctx: Context, config: Config): void {
   const environment = launchEnvironmentOf(ctx)
   const settings = () => resolveAccountOptions(plainAccountOptions(config), environment)
   settings()
+  ctx.inject(['deepseekAuth'], (scope) => {
+    scope.effect(() => scope.deepseekAuth.connect('account', PROVIDER, () => ({ baseURL: settings().protocol.baseURL })),
+      'llm-deepseek-account: account deployment')
+  })
   const supported = resolveAdapterOptions({}).models
+  installAccountTaskCancellation(ctx, PROVIDER)
   const resolveAuth = async (connection: ResolvedDeepSeekOptions): Promise<DeepSeekRequestAuth> => {
-    const token = await resolveDeepSeekAccountToken(ctx, connection.baseURL)
-    if (token === undefined) throw new LlmError('Sign in to DeepSeek to use the account provider. The request destination must allow account authentication.', 'ACCOUNT_SIGN_IN_REQUIRED')
+    const credential = await ctx.get('deepseekAccount')?.resolveRequestCredential(connection.baseURL)
+    if (credential === undefined) throw new LlmError('Sign in to DeepSeek to use the account provider. The request destination must allow account authentication.', 'ACCOUNT_SIGN_IN_REQUIRED')
     return {
-      headers: { [TOKEN_HEADER]: token },
+      headers: credential.headers,
+      revoked: credential.revoked,
       onRequestError: async (error) => {
+        const revoked = () => credential.revoked.aborted
+        if (revoked()) {
+          // In-flight requests can outlive the route's sign-out listener during a profile reload.
+          cancelAccountTasks(ctx, PROVIDER)
+          return new LlmError(
+            'The DeepSeek account signed out before this request finished. Sign in to DeepSeek to use the account provider.',
+            'ACCOUNT_SIGN_IN_REQUIRED', { cause: error },
+          )
+        }
         if (!(error instanceof LlmError)) return error
         if (error.code === QUOTA_EXCEEDED_CODE) {
           return new LlmError(error.message, ACCOUNT_QUOTA_EXCEEDED_CODE, { ...error.failure, cause: error })
         }
         if (error.failure.status !== 401) return error
         const rejected = new LlmError(error.message, 'ACCOUNT_TOKEN_INVALID', { ...error.failure, cause: error })
-        await rejectDeepSeekAccountToken(ctx, token)
+        await credential.reject()
+        if (revoked()) cancelAccountTasks(ctx, PROVIDER)
         return rejected
       },
     }
   }
   const catalog = createModelListingCache(ctx, name, PROVIDER, {
     settings: () => settings().catalog,
-    credential: async url => { const token = await resolveDeepSeekAccountToken(ctx, url); return token === undefined ? undefined : { [TOKEN_HEADER]: token } },
+    credential: async url => (await ctx.get('deepseekAccount')?.resolveRequestCredential(url))?.headers,
     load: (url, headers, signal) => requestModelListing(url, headers, signal),
   })
   let loggedListing: ModelListing | undefined

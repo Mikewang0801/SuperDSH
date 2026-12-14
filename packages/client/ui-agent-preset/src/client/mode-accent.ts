@@ -3,7 +3,7 @@ import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { CurrentModeState } from './AgentPresetSection.tsx'
 
 /** Modes with their own accent; any other preset keeps the platform accent. */
-export const ACCENT_MODES = ['standard', 'security', 'reverse', 'writing'] as const
+export const ACCENT_MODES = ['standard', 'security', 'reverse', 'writing', 'research', 'review', 'chat'] as const
 
 /** One mode with its own accent. */
 export type AccentMode = typeof ACCENT_MODES[number]

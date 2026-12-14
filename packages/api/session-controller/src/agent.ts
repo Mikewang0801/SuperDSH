@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentHandle, CreateAgentOptions, ResumeAgentOptions, AgentOptions, AgentSetup } from '@deepseek-ai/dsh-agent'
+import type { CreateAgentFromDataOptions } from '@deepseek-ai/dsh-agent'
+import type { SessionForkOptions } from '@deepseek-ai/dsh-session-data'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import { installModelSelection } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
@@ -272,6 +274,21 @@ export class ApiSessionAgentController {
     return this.acquire(() => this.ctx.agents.create(options), options.sessionId, options.meta?.parentSession)
   }
 
+  /**
+   * Track the fork until ownership passes to the API or the handle closes.
+   * @param source - Retained parent observation.
+   * @param id - Fresh child identity.
+   * @param fork - Inherited cut and lineage.
+   * @param options - Composition and model for the child.
+   * @returns The owned child after activation.
+   */
+  forkOwned(source: SessionObservation, id: SessionId, fork: SessionForkOptions, options: CreateAgentFromDataOptions): Promise<Agent> {
+    return this.acquire(async () => {
+      const child = await source.data.fork(id, fork)
+      return this.ctx.agents.createFromData(child, options)
+    }, id, source.header.id)
+  }
+
   private resumeOwned(options: ResumeAgentOptions, parent?: SessionId): Promise<Agent> {
     return this.acquire(() => this.ctx.agents.resume(options), options.resumeSessionId, parent)
   }
@@ -500,7 +517,7 @@ export class ApiSessionAgentController {
       // Resume owns the writer here. Another Host may have completed the reset since the cold read.
       using current = await this.ctx.sessionQuery.observeSession(id, { projectionMode: 'none' })
       const ownEvents = current.events.slice(current.inheritedEventCount)
-      if (ownEvents.some(event => event.type === 'model/selection' || event.type === 'user/message')) return setup(agentCtx, agent)
+      if (ownEvents.some(event => event.type === 'model/selection' || event.type === 'user/message')) return await setup(agentCtx, agent)
       using previous = await this.ctx.sessionQuery.observeSession(sideIdentity(parentSession, generation - 1), { projectionMode: 'none' })
       const sandbox = previous.events.findLast(event => event.type === 'sandbox/mode')
       const approval = previous.events.findLast(event => event.type === 'approval/policy')

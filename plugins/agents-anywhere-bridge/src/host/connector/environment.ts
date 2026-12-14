@@ -49,6 +49,38 @@ export function withPackageIndexes(environment: NodeJS.ProcessEnv, pypiIndexUrl:
   }
 }
 
+const CONNECTOR_DIRECT_BYPASS = ['localhost', '127.0.0.1', '::1', '.local', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'] as const
+
+/**
+ * Guarantee local Host loopback and LAN pairing endpoints bypass inherited or global proxies
+ * so enabling an egress proxy never disrupts mobile remote control.
+ */
+export function mergeConnectorNoProxy(env: NodeJS.ProcessEnv): { readonly NO_PROXY: string; readonly no_proxy: string } {
+  const seen = new Set<string>()
+  const merged: string[] = []
+  for (const raw of [env['NO_PROXY'], env['no_proxy']]) {
+    if (typeof raw !== 'string') continue
+    for (const part of raw.split(',')) {
+      const normalized = part.trim().replaceAll('[::1]', '::1')
+      if (normalized === '') continue
+      const key = normalized.toLowerCase()
+      if (!seen.has(key)) {
+        seen.add(key)
+        merged.push(normalized)
+      }
+    }
+  }
+  for (const entry of CONNECTOR_DIRECT_BYPASS) {
+    const key = entry.toLowerCase()
+    if (!seen.has(key)) {
+      seen.add(key)
+      merged.push(entry)
+    }
+  }
+  const value = merged.join(',')
+  return { NO_PROXY: value, no_proxy: value }
+}
+
 /**
  * Some package managers unpack the bundled uv without its executable bit. Restore
  * it in place, or use a private copy when the install directory is read-only.

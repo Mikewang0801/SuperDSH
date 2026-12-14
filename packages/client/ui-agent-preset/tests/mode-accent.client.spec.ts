@@ -98,8 +98,9 @@ describe('mode accent', () => {
     expect(document.body.dataset.dshMode).toBeUndefined()
   })
 
-  it('accents only the four shipped modes', () => {
-    expect(['standard', 'security', 'reverse', 'writing'].map(accentMode)).toEqual(['standard', 'security', 'reverse', 'writing'])
+  it('accents all seven SuperDSH built-in modes', () => {
+    expect(['standard', 'security', 'reverse', 'writing', 'research', 'review', 'chat'].map(accentMode))
+      .toEqual(['standard', 'security', 'reverse', 'writing', 'research', 'review', 'chat'])
     expect(accentMode('ptc')).toBeUndefined()
     expect(accentMode(undefined)).toBeUndefined()
   })

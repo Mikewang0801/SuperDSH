@@ -15,7 +15,7 @@ import { LogsServiceClient } from '../generated/connector-logs.js'
 import { RuntimeDiagnostics, RuntimeRpcLogger } from '../dsh-runtime/diagnostics.js'
 import { RpcLogOutput } from '../dsh-runtime/log-output.js'
 import { readRuntimeLogPage } from '../dsh-runtime/log-reader.js'
-import { resolveUv, withPackageIndexes } from './environment.js'
+import { mergeConnectorNoProxy, resolveUv, withPackageIndexes } from './environment.js'
 import { ConnectorLogs } from './logs.js'
 import { materializeConnectorProject } from './project.js'
 
@@ -272,8 +272,7 @@ export class SourceConnector implements ConnectorProcess {
       detached: process.platform !== 'win32',
       env: withPackageIndexes({
         ...process.env,
-        ...(typeof process.env['NO_PROXY'] === 'string' ? { NO_PROXY: process.env['NO_PROXY'].replaceAll('[::1]', '::1') } : {}),
-        ...(typeof process.env['no_proxy'] === 'string' ? { no_proxy: process.env['no_proxy'].replaceAll('[::1]', '::1') } : {}),
+        ...mergeConnectorNoProxy(process.env),
         AA_CONNECTOR_OWNER_KIND: 'dsh-plugin',
         // Undefined removes an inherited value: the setting decides.
         AA_CONNECTOR_PROXY: settings.connectorProxy || undefined,

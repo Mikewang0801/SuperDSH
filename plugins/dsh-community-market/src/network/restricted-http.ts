@@ -1,17 +1,15 @@
 import dns from 'node:dns'
 import { isIP } from 'node:net'
-import https from 'node:https'
-import type { IncomingHttpHeaders, IncomingMessage } from 'node:http'
+import type { IncomingHttpHeaders } from 'node:http'
 import type { CatalogHttpClient, CatalogHttpRequestPolicy, CatalogHttpResponse } from '../contracts/types.js'
 import {
   createBlockedAddresses,
   createSyntheticProxyAddresses,
 } from './blocked-subnets.js'
+import { performRestrictedHttpsGet, resolveEnvHttpsProxy } from './proxy-tunnel.js'
 
 const MAX_REDIRECTS = 3
 const MAX_BODY_BYTES = 2 * 1024 * 1024
-const CONNECT_TIMEOUT_MS = 8_000
-const FIRST_BYTE_TIMEOUT_MS = 12_000
 const TOTAL_TIMEOUT_MS = 30_000
 
 export class CatalogNetworkError extends Error {
@@ -46,7 +44,9 @@ export interface RestrictedHttpClientOptions {
     url: URL,
     signal: AbortSignal,
     pinned: PinnedAddress,
+    proxyUrl?: URL,
   ) => Promise<RestrictedHttpResponse>
+  readonly env?: NodeJS.ProcessEnv
   readonly totalTimeoutMs?: number
   readonly maxBodyBytes?: number
 }
@@ -83,24 +83,6 @@ function validateUrl(value: string): URL {
   return url
 }
 
-function readBody(response: IncomingMessage, maxBodyBytes: number): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = []
-    let size = 0
-    response.on('data', (chunk: Buffer | string) => {
-      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
-      size += buffer.length
-      if (size > maxBodyBytes) {
-        response.destroy(new CatalogNetworkError('response'))
-        return
-      }
-      chunks.push(buffer)
-    })
-    response.once('end', () => resolve(Buffer.concat(chunks)))
-    response.once('error', reject)
-  })
-}
-
 async function defaultLookupAddresses(hostname: string): Promise<readonly PinnedAddress[]> {
   const entries = await dns.promises.lookup(hostname, { all: true, verbatim: true })
   return entries.map(entry => ({
@@ -128,56 +110,22 @@ async function resolvePinnedAddress(
   return { address: first.address, family: assertSafeAddress(first.address, allowSyntheticProxyAddress) }
 }
 
-function requestOnce(
+async function requestOnce(
   url: URL,
   signal: AbortSignal,
   pinned: PinnedAddress,
   maxBodyBytes: number,
+  proxyUrl?: URL,
 ): Promise<RestrictedHttpResponse> {
-  return new Promise((resolve, reject) => {
-    let settled = false
-    let firstByteTimer: NodeJS.Timeout | undefined
-    const finish = (callback: () => void) => {
-      if (settled) return
-      settled = true
-      if (firstByteTimer !== undefined) clearTimeout(firstByteTimer)
-      callback()
-    }
-    const request = https.request(url, {
-      method: 'GET',
-      headers: {
-        accept: 'application/json',
-        'accept-encoding': 'identity',
-        'user-agent': 'dsh-community-market/0.1',
-      },
-      servername: url.hostname,
-      lookup: (_hostname, options, callback) => {
-        const result = pinnedLookupResult(options, pinned)
-        if (Array.isArray(result)) callback(null, result)
-        else callback(null, result.address, result.family)
-      },
-      signal,
-      timeout: CONNECT_TIMEOUT_MS,
-    }, response => {
-      if (firstByteTimer !== undefined) {
-        clearTimeout(firstByteTimer)
-        firstByteTimer = undefined
-      }
-      void readBody(response, maxBodyBytes).then(
-        body => finish(() => resolve({
-          statusCode: response.statusCode ?? 0,
-          headers: response.headers,
-          body,
-        })),
-        cause => finish(() => reject(cause)),
-      )
-    })
-    firstByteTimer = setTimeout(() => {
-      request.destroy(new CatalogNetworkError('timeout'))
-    }, FIRST_BYTE_TIMEOUT_MS)
-    request.once('error', cause => finish(() => reject(cause)))
-    request.once('timeout', () => request.destroy(new CatalogNetworkError('timeout')))
-    request.end()
+  return await performRestrictedHttpsGet({
+    url,
+    signal,
+    accept: 'application/json',
+    maxBodyBytes,
+    pinned,
+    ...(proxyUrl === undefined ? {} : { proxyUrl }),
+    onTimeoutError: () => new CatalogNetworkError('timeout'),
+    onOverflowError: () => new CatalogNetworkError('response'),
   })
 }
 
@@ -185,17 +133,23 @@ async function fetchJson(
   start: string,
   signal: AbortSignal,
   resolveAddress: (hostname: string) => Promise<PinnedAddress>,
-  request: (url: URL, signal: AbortSignal, pinned: PinnedAddress) => Promise<RestrictedHttpResponse>,
+  request: (url: URL, signal: AbortSignal, pinned: PinnedAddress, proxyUrl?: URL) => Promise<RestrictedHttpResponse>,
   allowedOrigin: string | undefined,
+  resolveProxy?: (url: URL) => URL | undefined,
   redirectCount = 0,
 ): Promise<CatalogHttpResponse> {
   if (signal.aborted) throw new CatalogNetworkError('timeout')
   const url = validateUrl(start)
   if (allowedOrigin !== undefined && url.origin !== allowedOrigin) throw new CatalogNetworkError('redirect')
   if (redirectCount > MAX_REDIRECTS) throw new CatalogNetworkError('redirect')
-  const pinned = await resolveAddress(url.hostname)
+  const proxyUrl = resolveProxy?.(url)
+  const literal = url.hostname.replace(/^\[|\]$/gu, '')
+  if (isIP(literal)) assertSafeAddress(literal)
+  const pinned: PinnedAddress = proxyUrl !== undefined
+    ? { address: literal || '0.0.0.0', family: 4 }
+    : await resolveAddress(url.hostname)
   if (signal.aborted) throw new CatalogNetworkError('timeout')
-  const response = await request(url, signal, pinned)
+  const response = await request(url, signal, pinned, proxyUrl)
   const status = response.statusCode
   if (status >= 300 && status < 400) {
     const location = response.headers.location
@@ -206,6 +160,7 @@ async function fetchJson(
       resolveAddress,
       request,
       allowedOrigin,
+      resolveProxy,
       redirectCount + 1,
     )
   }
@@ -235,8 +190,12 @@ export function createRestrictedHttpClient(
   const resolveAddress = options.resolveAddress
     ?? (async hostname => await resolvePinnedAddress(hostname, lookupAddresses, syntheticProxyHostnames))
   const maxBodyBytes = options.maxBodyBytes ?? MAX_BODY_BYTES
+  const customTransport = options.request !== undefined || options.lookupAddresses !== undefined || options.resolveAddress !== undefined
+  const resolveProxy = options.env !== undefined || !customTransport
+    ? (url: URL) => resolveEnvHttpsProxy(url, options.env ?? process.env)
+    : undefined
   const request = options.request
-    ?? (async (url, signal, pinned) => await requestOnce(url, signal, pinned, maxBodyBytes))
+    ?? (async (url, signal, pinned, proxyUrl) => await requestOnce(url, signal, pinned, maxBodyBytes, proxyUrl))
   const totalTimeoutMs = options.totalTimeoutMs ?? TOTAL_TIMEOUT_MS
 
   return {
@@ -259,7 +218,7 @@ export function createRestrictedHttpClient(
           reject(cause)
         }, totalTimeoutMs)
       })
-      const operation = fetchJson(start, totalController.signal, resolveAddress, request, policy.allowedOrigin)
+      const operation = fetchJson(start, totalController.signal, resolveAddress, request, policy.allowedOrigin, resolveProxy)
       try {
         return await Promise.race([operation, aborted, timedOut])
       } finally {

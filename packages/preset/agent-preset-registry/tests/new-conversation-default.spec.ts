@@ -1,3 +1,4 @@
+import { publishMemorySession } from '@deepseek-ai/dsh-agent-loop-testkit'
 /** The tier a new conversation's initial mode follows, and the sources it may inherit from. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { performance } from 'node:perf_hooks'
@@ -159,7 +160,7 @@ describe('the mode a new conversation starts under', () => {
   it('reads a live conversation through the projection registry', async () => {
     const ctx = await setup({ newConversationDefault: 'last-conversation' })
     await ctx.sessionProjections.register(factsUnit)
-    const session = ctx.sessions.create(brandString<SessionId>('live'), {
+    const session = publishMemorySession(ctx, brandString<SessionId>('live'), {
       meta: { cwd: '/p', agentPreset: 'writing', createdAt: 1 },
     })
     session.append('turn/start', { turn: 1 })
@@ -224,6 +225,31 @@ describe('the mode a new conversation starts under', () => {
 
     acknowledge(ctx, (await agentOn(ctx, 'acknowledge-first-entry')).id)
     expect(await ctx.agentPresets.resolveNewConversation('/p')).toEqual({ id: 'security' })
+  })
+
+  it('inherits SuperDSH custom preset modes (research, review, chat) across last-conversation policies', async () => {
+    const ctx = await setup({ newConversationDefault: 'last-conversation-in-workspace' })
+    for (const id of ['research', 'review', 'chat'] as const) {
+      await declare(ctx, contribution(id))
+    }
+    const setCorpus = corpus(ctx)
+    const setFacts = coldFacts(ctx)
+    setCorpus([
+      record('r1', { cwd: '/repo-research' }),
+      record('r2', { cwd: '/repo-review' }),
+      record('r3', { cwd: '/repo-chat' }),
+    ])
+    setFacts({
+      r1: { blank: false, lastPromptAt: 10, agentPreset: 'research' },
+      r2: { blank: false, lastPromptAt: 20, agentPreset: 'review' },
+      r3: { blank: false, lastPromptAt: 30, agentPreset: 'chat' },
+    })
+
+    expect(await ctx.agentPresets.resolveNewConversation('/repo-research')).toEqual({ id: 'research' })
+    expect(await ctx.agentPresets.resolveNewConversation('/repo-review')).toEqual({ id: 'review' })
+    expect(await ctx.agentPresets.resolveNewConversation('/repo-chat')).toEqual({ id: 'chat' })
+    expect(await ctx.agentPresets.setNewConversationDefault('last-conversation')).toEqual({ mode: 'last-conversation' })
+    expect(await ctx.agentPresets.resolveNewConversation('/unseen-workspace')).toEqual({ id: 'chat' })
   })
 })
 

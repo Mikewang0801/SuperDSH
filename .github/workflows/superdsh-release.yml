@@ -132,15 +132,16 @@ jobs:
       - name: Build Windows x64 installer
         env:
           DSH_DESKTOP_BUILD_VERSION: ${{ needs.prepare-meta.outputs.version }}
-        run: pnpm --filter @deepseek-ai/dsh-desktop run package:win:x64:unsigned
+        run: pnpm --filter @deepseek-ai/dsh-desktop run package:win:x64:unsigned -- --build-version "${{ needs.prepare-meta.outputs.version }}"
       - name: Stage Windows x64 installer and portable zip
         shell: pwsh
         run: |
           $tag = "${{ needs.prepare-meta.outputs.tag }}"
+          $ver = "${{ needs.prepare-meta.outputs.version }}"
           New-Item -ItemType Directory -Force -Path release-stage | Out-Null
           $root = "apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts"
-          $exe = Get-ChildItem -Path $root -Recurse -Filter "*.exe" | Where-Object { $_.Name -notmatch "__uninstaller" } | Select-Object -First 1
-          if ($null -eq $exe) { throw "No Windows setup .exe found under $root" }
+          $exe = Get-ChildItem -Path $root -Recurse -Filter "*.exe" | Where-Object { $_.Name -notmatch "__uninstaller" -and $_.Name -match [regex]::Escape($ver) } | Select-Object -First 1
+          if ($null -eq $exe) { throw "No Windows setup .exe matching version $ver found under $root" }
           Copy-Item $exe.FullName -Destination "release-stage/SuperDSH-$tag-win-x64-setup.exe"
           $unpacked = Get-ChildItem -Path $root -Recurse -Directory -Filter "win-unpacked" | Select-Object -First 1
           if ($null -ne $unpacked) {
@@ -181,16 +182,17 @@ jobs:
       - name: Build Linux ${{ matrix.arch }} packages
         env:
           DSH_DESKTOP_BUILD_VERSION: ${{ needs.prepare-meta.outputs.version }}
-        run: pnpm --filter @deepseek-ai/dsh-desktop run package:linux:${{ matrix.arch }}:unsigned
+        run: pnpm --filter @deepseek-ai/dsh-desktop run package:linux:${{ matrix.arch }}:unsigned -- --build-version "${{ needs.prepare-meta.outputs.version }}"
       - name: Stage Linux ${{ matrix.arch }} installers
         shell: bash
         run: |
           TAG="${{ needs.prepare-meta.outputs.tag }}"
+          VER="${{ needs.prepare-meta.outputs.version }}"
           ARCH="${{ matrix.arch }}"
           ROOT="apps/desktop/.desktop-build/targets/linux-${ARCH}/unsigned-artifacts"
           mkdir -p release-stage
           for ext in deb rpm tar.gz; do
-            FILE="$(find "$ROOT" -type f -name "*.${ext}" | head -n 1 || true)"
+            FILE="$(find "$ROOT" -type f -name "*${VER}*.${ext}" | head -n 1 || true)"
             if [[ -n "$FILE" ]]; then
               cp "$FILE" "release-stage/SuperDSH-${TAG}-linux-${ARCH}.${ext}"
             fi
@@ -217,15 +219,16 @@ jobs:
       - name: Build macOS arm64 packages
         env:
           DSH_DESKTOP_BUILD_VERSION: ${{ needs.prepare-meta.outputs.version }}
-        run: pnpm --filter @deepseek-ai/dsh-desktop run package:mac:arm64:unsigned
+        run: pnpm --filter @deepseek-ai/dsh-desktop run package:mac:arm64:unsigned -- --build-version "${{ needs.prepare-meta.outputs.version }}"
       - name: Stage macOS arm64 installers
         shell: bash
         run: |
           TAG="${{ needs.prepare-meta.outputs.tag }}"
+          VER="${{ needs.prepare-meta.outputs.version }}"
           ROOT="apps/desktop/.desktop-build/targets/mac-arm64/unsigned-artifacts"
           mkdir -p release-stage
           for ext in dmg zip; do
-            FILE="$(find "$ROOT" -maxdepth 3 -type f -name "*.${ext}" | head -n 1 || true)"
+            FILE="$(find "$ROOT" -maxdepth 3 -type f -name "*${VER}*.${ext}" | head -n 1 || true)"
             if [[ -n "$FILE" ]]; then
               cp "$FILE" "release-stage/SuperDSH-${TAG}-mac-arm64.${ext}"
             fi
@@ -252,15 +255,16 @@ jobs:
       - name: Build macOS x64 packages
         env:
           DSH_DESKTOP_BUILD_VERSION: ${{ needs.prepare-meta.outputs.version }}
-        run: pnpm --filter @deepseek-ai/dsh-desktop run package:mac:x64:unsigned
+        run: pnpm --filter @deepseek-ai/dsh-desktop run package:mac:x64:unsigned -- --build-version "${{ needs.prepare-meta.outputs.version }}"
       - name: Stage macOS x64 installers
         shell: bash
         run: |
           TAG="${{ needs.prepare-meta.outputs.tag }}"
+          VER="${{ needs.prepare-meta.outputs.version }}"
           ROOT="apps/desktop/.desktop-build/targets/mac-x64/unsigned-artifacts"
           mkdir -p release-stage
           for ext in dmg zip; do
-            FILE="$(find "$ROOT" -maxdepth 3 -type f -name "*.${ext}" | head -n 1 || true)"
+            FILE="$(find "$ROOT" -maxdepth 3 -type f -name "*${VER}*.${ext}" | head -n 1 || true)"
             if [[ -n "$FILE" ]]; then
               cp "$FILE" "release-stage/SuperDSH-${TAG}-mac-x64.${ext}"
             fi

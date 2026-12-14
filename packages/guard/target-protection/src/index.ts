@@ -20,7 +20,7 @@ import { resolveTargetDns, systemHostsFile, type TargetDnsResolution } from './d
 import { parseDnsServer } from './dns-transport.ts'
 import { canonicalLocalPath, resolveLocalPathIdentity, localPathContains, localIdentityPaths, localDatabaseCompanionPaths } from './file-identity.ts'
 import { decideLocalTarget, type LocalTargetOperation } from './file-rules.ts'
-import type { NetworkTarget, TargetDecision, TargetDenialCode, TargetEffect, TargetPreferences, TargetSnapshot, TargetSshCoverage, TargetRuleId } from './types.ts'
+import type { NetworkTarget, TargetDecision, TargetDenialCode, TargetEffect, TargetPreferences, TargetSnapshot, TargetSshCoverage, TargetBinding, TargetRuleId } from './types.ts'
 import { projectDatabaseResources, type DatabaseResourceBinding } from './database-resources.ts'
 import { TARGET_REFUSAL_REASONS } from './network-decision.ts'
 import type { NativeFileConstraints } from './native-file-policy.ts'
@@ -117,6 +117,11 @@ function isTargetDenial(error: unknown): error is HarnessError & { code: TargetD
   return error instanceof HarnessError && Object.hasOwn(TARGET_REFUSAL_REASONS, error.code)
 }
 
+/** Refusal shared by every admission that finds the enabled audit writer failed. */
+function auditUnavailable(): TargetProtectionError {
+  return new TargetProtectionError('unavailable', 'Target audit is unavailable. The operation was stopped.')
+}
+
 /** Session attribution captured by a trusted local request or listener owner. */
 export interface TargetAuditExecution extends ProxyExecutionScope {}
 
@@ -150,7 +155,7 @@ export default class TargetProtection extends Service {
   private generation = new AbortController()
   private readonly checking = new Set<Promise<unknown>>()
   private readonly nativeExecutions = new Set<{ stop(): Promise<void>; finished: Promise<boolean> }>()
-  private readonly sshConnections = new Set<{ pathRules: boolean }>()
+  private readonly sshConnections = new Set<{ pathRules: boolean; target?: TargetBinding }>()
   private updates: Promise<void> = Promise.resolve()
   private nativeTransition: 'owner' | 'source' | 'failed' | undefined
   private audit: TargetAuditStore | undefined
@@ -218,11 +223,15 @@ export default class TargetProtection extends Service {
   /**
    * Retain one verified SSH connection in the owner's coverage summary.
    * @param pathRules - Whether the helper accepted remote path protection.
+   * @param target - Verified endpoint for owner rule import, without credentials.
    * @returns Idempotent removal, owned by the connection and called when it stops accepting requests.
    */
-  registerSshCoverage(pathRules: boolean): () => void {
+  registerSshCoverage(pathRules: boolean, target?: { hostname: string; port: number }): () => void {
     this.lifetime.signal.throwIfAborted()
-    const connection = { pathRules }
+    const connection: { pathRules: boolean; target?: TargetBinding } = { pathRules }
+    if (target) connection.target = {
+      provider: 'ssh', name: target.hostname, selector: { match: 'host', address: target.hostname, port: target.port },
+    }
     this.sshConnections.add(connection)
     this.notifyExecutionChanged()
     return () => { if (this.sshConnections.delete(connection)) this.notifyExecutionChanged() }
@@ -240,6 +249,17 @@ export default class TargetProtection extends Service {
   sshCoverage(): TargetSshCoverage {
     return { connections: this.sshConnections.size,
       pathProtectedConnections: [...this.sshConnections].filter(connection => connection.pathRules).length }
+  }
+
+  /** List active verified SSH endpoints for rule drafts.
+   * @returns One detached selector per distinct hostname and port.
+   */
+  sshTargets(): TargetBinding[] {
+    const endpoints = new Map<string, TargetBinding>()
+    for (const { target } of this.sshConnections) {
+      if (target) endpoints.set(JSON.stringify(target.selector), structuredClone(target))
+    }
+    return [...endpoints.values()]
   }
 
   private recordAudit(
@@ -263,7 +283,7 @@ export default class TargetProtection extends Service {
         this.notifyExecutionChanged()
       }
     }
-    if (result.decision === 'allow') throw new TargetProtectionError('unavailable', 'Target audit is unavailable. The operation was stopped.')
+    if (result.decision === 'allow') throw auditUnavailable()
   }
 
   private auditSession(): Session | undefined {
@@ -474,6 +494,34 @@ export default class TargetProtection extends Service {
     this.lifetime.signal.throwIfAborted()
     const checking = this.audited({ operation: 'file', effect: operation, phase: 'execution', identity: ['file', path] },
       signal, () => this.checkFile(path, operation, signal))
+    this.checking.add(checking)
+    return checking.finally(() => { this.checking.delete(checking) })
+  }
+
+  /**
+   * Recheck an already-admitted local operation while its stream continues. The opening decision remains the
+   * stream's single admission record; a later refusal is recorded and returned, and a closed conversation or a
+   * failed audit writer stops the operation.
+   * @param path - Absolute path the opening admission returned.
+   * @param operation - The admitted operation.
+   * @param signal - Stream lifetime, including policy-change cancellation.
+   * @returns The current revision and decision for the same file.
+   * @throws When the service lifetime ended, the conversation closed or the audit writer failed.
+   */
+  async continueLocalFile(path: string, operation: LocalTargetOperation, signal: AbortSignal): Promise<LocalFileAdmission> {
+    this.lifetime.signal.throwIfAborted()
+    const subject = { operation: 'file', effect: operation, phase: 'execution', identity: ['file', path] } satisfies AuditSubject
+    const session = this.auditSession()
+    const checking = (async () => {
+      let admitted: LocalFileAdmission
+      try { admitted = await this.checkFile(path, operation, signal) }
+      catch (error) { this.recordFailure(subject, error, signal, session); throw error }
+      if (admitted.decision.allowed) {
+        if (this.auditScopeClosed()) this.recordDecision(subject, admitted, session)
+        if (this.audit !== undefined && this.auditFailed) throw auditUnavailable()
+      } else this.recordDecision(subject, admitted, session)
+      return admitted
+    })()
     this.checking.add(checking)
     return checking.finally(() => { this.checking.delete(checking) })
   }

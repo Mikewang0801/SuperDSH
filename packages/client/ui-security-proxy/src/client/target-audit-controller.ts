@@ -1,6 +1,6 @@
 /** Connection-scoped reads of the owner's persisted protection audit. @module */
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { TargetAuditHistory } from '@deepseek-ai/dsh-target-protection/settings'
+import type { TargetAuditHistory } from '@deepseek-ai/dsh-target-protection/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 
 /** Read status and the latest accepted audit page. */
@@ -52,18 +52,23 @@ export class TargetAuditController {
     this.refreshPending = false
     const epoch = ++this.epoch
     this.patch({ loading: true, failure: null })
-    void this.read().then((result) => {
+    void this.start().then((result) => {
       if (!this.canPublish(epoch)) return
       if (result.ok) { this.patch({ history: result.value, loading: false }); return }
       const code: string = result.error.code
       const unavailable = ['gateway/invocation-unavailable', 'gateway/method-unavailable', 'gateway/definition-unavailable',
-        'gateway/service-unavailable'].includes(code)
+        'gateway/service-unavailable', 'target-protection/not-mounted'].includes(code)
       const denied = code === 'target-protection/owner-required' || code === 'remote-access/denied'
       const failure = unavailable ? 'notMounted' : denied ? 'denied' : 'failed'
       this.patch({ loading: false, failure, ...(failure === 'failed' ? {} : { history: null }) })
     }, (_error: unknown) => {
       if (this.canPublish(epoch)) this.patch({ loading: false, failure: 'failed' })
     })
+  }
+
+  /** Start one read; a port that throws before answering settles as a rejected read. */
+  private async start(): Promise<RemoteResult<TargetAuditHistory>> {
+    return this.read()
   }
 
   /** Drop the departed Host's records and refresh only while the audit is visible. */

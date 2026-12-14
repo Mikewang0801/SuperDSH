@@ -22,7 +22,8 @@ import {
 import { runLiveWritePathContract } from '../../session-persistence/tests/live-write-contract.ts'
 import { LIVE_WRITE_BATCH_MAX_DELAY_MS, type JsonlSessionHandle, type JsonlHandleStorage } from '../src/storage.ts'
 import { JsonlGenerationSourceChangedError } from '../src/generation.ts'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const statRace = vi.hoisted(() => ({
   path: undefined as string | undefined,
@@ -372,6 +373,7 @@ runLiveWritePathContract('jsonl', LIVE_WRITE_BATCH_MAX_DELAY_MS, async () => {
     const ctx = new Context()
     liveContexts.push(ctx)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(JsonlSessionPersistence, { root: dir, compression: 'none' })
     return ctx
   }
@@ -2747,7 +2749,7 @@ describe('JsonlSessionPersistence: edge cases', () => {
       await writeFile(path, content)
       await expect(ctx.sessionPersistence.stat(sessionId)).rejects.toMatchObject({
         name: 'SessionPersistenceCorruptionError',
-        message: expect.stringContaining(path),
+        message: expect.stringContaining(path) as string,
       })
       expect(await readFile(path, 'utf8')).toBe(content)
     }

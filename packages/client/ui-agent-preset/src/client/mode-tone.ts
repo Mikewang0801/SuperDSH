@@ -1,10 +1,16 @@
 /** Mode identity tones: the built-in presets own a color, everything else stays neutral. */
 
 /** Card tone for one preset id. */
-export type ModeTone = 'standard' | 'security' | 'reverse' | 'writing' | 'neutral'
+export type ModeTone = 'standard' | 'security' | 'reverse' | 'writing' | 'research' | 'review' | 'chat' | 'neutral'
 
 const MODE_TONES: Readonly<Record<string, ModeTone>> = {
-  standard: 'standard', security: 'security', reverse: 'reverse', writing: 'writing',
+  standard: 'standard',
+  security: 'security',
+  reverse: 'reverse',
+  writing: 'writing',
+  research: 'research',
+  review: 'review',
+  chat: 'chat',
 }
 
 /**

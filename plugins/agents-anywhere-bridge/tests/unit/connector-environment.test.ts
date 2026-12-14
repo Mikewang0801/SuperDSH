@@ -8,7 +8,7 @@ import { createRequire } from 'node:module'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { ensureExecutable, launchDetached, materializeUnpackedBinary, resolveUv, withPackageIndexes } from '../../src/host/connector/environment.js'
+import { ensureExecutable, launchDetached, materializeUnpackedBinary, mergeConnectorNoProxy, resolveUv, withPackageIndexes } from '../../src/host/connector/environment.js'
 import { DEFAULT_CONNECTOR_SETTINGS } from '../../src/contracts/connector.js'
 
 const config = { stateRoot: '/unused', connectorSourceDir: '/unused', uvPath: 'uv', apiBaseUrl: 'https://example.test' }
@@ -87,4 +87,21 @@ test('materializeUnpackedBinary prefers app.asar.unpacked and copies virtual asa
   const copied = await materializeUnpackedBinary(packedFile, join(root, 'fallback'))
   assert.equal(copied, join(root, 'fallback', 'uv'))
   assert.equal(await readFile(copied, 'utf8'), '#!/bin/sh\necho packed\n')
+})
+
+test('mergeConnectorNoProxy keeps custom entries and guarantees loopback and LAN bypasses', () => {
+  const merged = mergeConnectorNoProxy({
+    NO_PROXY: 'internal.corp,[::1],localhost',
+    no_proxy: '.example.org, 192.168.0.0/16',
+  })
+  assert.equal(merged.NO_PROXY, merged.no_proxy)
+  const items = merged.NO_PROXY.split(',')
+  assert.ok(items.includes('internal.corp'))
+  assert.ok(items.includes('.example.org'))
+  assert.ok(items.includes('127.0.0.1'))
+  assert.ok(items.includes('10.0.0.0/8'))
+  assert.ok(items.includes('172.16.0.0/12'))
+  assert.ok(items.includes('192.168.0.0/16'))
+  assert.equal(items.filter(item => item === '::1').length, 1)
+  assert.equal(items.filter(item => item === 'localhost').length, 1)
 })

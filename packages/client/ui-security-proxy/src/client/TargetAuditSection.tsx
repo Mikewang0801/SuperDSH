@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Button, Input, Select, StateDot, Tag, type TagTone } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { TargetAuditEntry } from '@deepseek-ai/dsh-target-protection/settings'
+import type { TargetAuditEntry } from '@deepseek-ai/dsh-target-protection/types'
 import type { TargetAuditView } from './target-audit-controller.ts'
 import shared from './SecurityProxySection.module.css'
 import css from './TargetAuditSection.module.css'
@@ -22,6 +22,12 @@ const decisions = ['allow', 'deny', 'cancelled', 'error'] as const
 const tones = { allow: 'success', deny: 'danger', cancelled: 'warning', error: 'danger' } as const satisfies Record<
   TargetAuditEntry['decision'], TagTone
 >
+
+/** Text one record's search matches: its target, fingerprints, peers, reason code, rule IDs and conversation. */
+function searchable(entry: TargetAuditEntry): string {
+  return [entry.target, entry.fingerprint, entry.peerFingerprint, entry.peers, entry.code, ...entry.ruleIds,
+    entry.source?.sessionId, entry.source?.parentSessionId].filter(Boolean).join(' ').toLowerCase()
+}
 
 function AuditEntry({ entry, t }: { entry: TargetAuditEntry; t: TargetAuditSectionProps['t'] }) {
   const [open, setOpen] = useState(false)
@@ -78,7 +84,7 @@ export function TargetAuditSection({ modeId, useTargetAudit, load, setVisible, t
   const history = view.history
   const search = text.trim().toLowerCase()
   const entries = history?.entries.filter(entry => (decision === 'all' || entry.decision === decision)
-    && (search === '' || JSON.stringify(entry).toLowerCase().includes(search))) ?? []
+    && (search === '' || searchable(entry).includes(search))) ?? []
   return <section className={shared.section} aria-label={t('audit.title')} aria-busy={view.loading}>
     <div className={css.head}>
       <div><h3 className={shared.title}>{t('audit.title')}</h3><p className={shared.intro}>{t('audit.hint')}</p></div>
@@ -95,7 +101,7 @@ export function TargetAuditSection({ modeId, useTargetAudit, load, setVisible, t
         <span>{t(`audit.state.${history.state}`)}</span>
       </div>}
       {history?.state === 'unavailable' && <p className={shared.error} role="alert">{t('audit.unavailable')}</p>}
-      {view.failure !== null && <p className={shared.error} role="status">{t(`audit.failure.${view.failure}`)}</p>}
+      {view.failure !== null && <p className={view.failure === 'notMounted' ? shared.hint : shared.error} role="status">{t(`audit.failure.${view.failure}`)}</p>}
       {view.loading && history === null ? <div className={css.skeleton} aria-busy="true"><i /><i /><i /></div>
         : history !== null && <>
           {history.entries.length > 0 && <div className={css.filters}>

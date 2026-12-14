@@ -62,6 +62,7 @@ import { DesktopPolicyTestAuth } from './policy-test-auth.ts'
 import { readDesktopSettings } from './settings.ts'
 import { readDesktopLocaleCache, writeDesktopLocaleCache } from './locale-cache.ts'
 import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'
+import { DesktopWhatsNewDialog, SUPERDSH_REPOSITORY_URL } from './whats-new.ts'
 import { readDesktopRuntimeForStartup } from './runtime-tree.ts'
 import { DesktopBrowserGuests } from './browser-guests.ts'
 import { readBrowserProxyCertificate } from './browser-trust.ts'
@@ -72,6 +73,7 @@ import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
 import { desktopAboutDetails } from './about.ts'
 import { DesktopAboutRouting } from './about-routing.ts'
+import { resolveDesktopSessionProxyConfig } from './desktop-proxy.ts'
 import { parseDesktopSessionItems } from './session-menu.ts'
 import { desktopRuntimeResources, type DesktopRuntimeResources } from './runtime-resources.ts'
 
@@ -414,10 +416,23 @@ async function main(): Promise<void> {
   const loginShellRead = new AbortController()
   // The probe runs in its own process group, which outlives Desktop unless the read is aborted.
   app.on('will-quit', () => { loginShellRead.abort() })
+  let appliedProxySignature: string | undefined
+  const syncSessionProxy = (env: NodeJS.ProcessEnv): void => {
+    const config = resolveDesktopSessionProxyConfig(env)
+    if (config === undefined) return
+    const signature = `${config.proxyRules}|${config.proxyBypassRules}`
+    if (signature === appliedProxySignature) return
+    appliedProxySignature = signature
+    void session.defaultSession.setProxy(config).catch((error: unknown) => {
+      console.warn('desktop proxy: failed to apply session proxy', error)
+    })
+  }
+  syncSessionProxy(process.env)
   const loginShell = readDesktopLoginShellEnvironment(process.env, resolveDesktopLoginShellConfig(process.env), {
     signal: loginShellRead.signal,
   }).then((result) => {
     for (const failure of result.failures) console.warn(`desktop login shell: ${failure.shell} failed (${failure.reason})`)
+    syncSessionProxy(result.environment)
     return result.environment
   })
   let hostEnvironment: NodeJS.ProcessEnv = process.env
@@ -474,6 +489,14 @@ async function main(): Promise<void> {
   const currentDialogWindow = (): BrowserWindow | undefined => welcomeWindow ?? mainWindow
   const updateOverlays = new DesktopUpdateOverlays()
   const updateDialog = new DesktopUpdateDialog(fileURLToPath(new URL('./preload-update-dialog.cjs', import.meta.url)), () => locale, updateOverlays)
+  const whatsNewDialog = new DesktopWhatsNewDialog({
+    preload: fileURLToPath(new URL('./preload-whats-new.cjs', import.meta.url)),
+    locale: () => locale,
+    overlays: updateOverlays,
+    openExternal: url => shell.openExternal(url || SUPERDSH_REPOSITORY_URL),
+    documentPath: join(app.getAppPath(), 'renderer', 'whats-new.json'),
+    statePath: join(app.getPath('userData'), 'superdsh-whats-new.json'),
+  })
   const isMandatory = (): boolean => mandatoryPolicy?.state.blocking === true
   const ordinaryMessageBox = async (options: UpdateDialogOptions,
     parent = currentDialogWindow()): Promise<Electron.MessageBoxReturnValue> => {
@@ -775,7 +798,7 @@ async function main(): Promise<void> {
       const active = await host.updateTasks('inspect')
       const parent = currentDialogWindow()
       if (parent === undefined || !await prepareDesktopUpdateWindow(parent, locale.messages.updateFullscreenTimeout)) return false
-      const ready = desktopUpdateReadyConfirmation(locale.messages, updates.state.version ?? '', process.platform)
+      const ready = desktopUpdateReadyConfirmation(locale.messages, displayProductVersion(updates.state.version ?? ''), process.platform)
       const confirmation: Electron.MessageBoxOptions = {
         type: active ? 'warning' : 'info', title: locale.messages.updateTitle,
         message: active ? locale.messages.updateActiveTasks : ready.message,
@@ -1066,7 +1089,7 @@ async function main(): Promise<void> {
         if (state.phase !== 'available' && !(state.phase === 'error' && (state.failedOperation === 'download' || needsDownload))) return
         if (manual) {
           const result = await ordinaryMessageBox({ title: locale.messages.updateCheckTitle,
-            message: formatDesktopMessage(locale.messages.updateAvailable, { version: state.version ?? '' }),
+            message: formatDesktopMessage(locale.messages.updateAvailable, { version: displayProductVersion(state.version ?? '') }),
             detail: locale.messages.updateDetail,
             buttons: [locale.messages.updateDownload], cancelId: 1 })
           if (result.response !== 0) return
@@ -1200,6 +1223,10 @@ async function main(): Promise<void> {
       click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } },
     { type: 'separator' },
     { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
+    { label: currentDesktopLocale().messages.whatsNewMenu, click: () => {
+      const target = mainWindow
+      if (target !== undefined && !target.isDestroyed()) void whatsNewDialog.openManually(target)
+    } },
     ...process.platform === 'darwin' || process.platform === 'win32' || process.platform === 'linux'
       ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
     { type: 'separator' },
@@ -1238,6 +1265,11 @@ async function main(): Promise<void> {
       tray = new DesktopTray({ iconPath: trayIconPath, locale: currentDesktopLocale,
         open: () => { focusPrimaryWindow() }, quit: () => { app.quit() },
         openSession: (sessionId) => { focusPrimaryWindow(); mainWindow?.webContents.send(DESKTOP_IPC.sessionOpen, sessionId) },
+        whatsNew: () => {
+          focusPrimaryWindow()
+          const target = mainWindow
+          if (target !== undefined && !target.isDestroyed()) void whatsNewDialog.openManually(target)
+        },
         repository: () => { void shell.openExternal('https://github.com/Mikewang0801/SuperDSH').catch(console.error) },
       })
     } catch (error) { console.warn('desktop tray: unavailable', error) }
@@ -1388,6 +1420,8 @@ async function main(): Promise<void> {
     if (activate && development && process.env.DSH_DESKTOP_OPEN_DEVTOOLS !== '0') {
       window.webContents.openDevTools({ mode: 'detach' })
     }
+    void whatsNewDialog.showIfUnseen(window, isMandatory() || updateOverlays.input(window).blocked)
+      .catch((error: unknown) => { console.error(error) })
   }
   let openingWelcome: Promise<void> | undefined
   const showWelcome = (): Promise<void> => {
@@ -1461,13 +1495,8 @@ async function main(): Promise<void> {
     writeDesktopLocaleCache(app.getPath('userData'), locale.id)
     windowsLanguage = locale.id
     refreshApplicationMenu()
-    if (!enteredWorkspace && needsWelcome({ loggedIn: state.loggedIn, hasApiKey: state.hasApiKey })) {
-      // A later login must retain its own activation policy instead of replaying startup focus.
-      raiseAfterUpdate = false
-      await showWelcome()
-    } else {
-      await enterWorkspace()
-    }
+    // The workspace owns the single first-run page. Account recovery remains available after sign-out.
+    await enterWorkspace()
   }
   focusPrimaryWindow = () => {
     if (quitting) return
@@ -1511,6 +1540,7 @@ async function main(): Promise<void> {
     if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.hide()
     updateSchedule.dispose()
     updateDialog.dispose()
+    whatsNewDialog.dispose()
     mandatoryUI?.dispose()
     void Promise.all([stopOperationReports(), Promise.resolve(mandatoryPolicy?.dispose()).then(() => policyAuth?.dispose()),
       backend.close().then(async () => { await operationJournal?.drain(500) }, async (error: unknown) => {
@@ -1539,6 +1569,7 @@ async function main(): Promise<void> {
       updateJournal?.action('quit-requested')
       tray?.dispose()
       updateDialog.dispose()
+      whatsNewDialog.dispose()
       mandatoryUI?.dispose()
       // Installation preparation already awaited Platform storage cleanup.
       void platformView.dispose().catch((error: unknown) => { console.error(error) })

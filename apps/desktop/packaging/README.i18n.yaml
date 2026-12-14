@@ -30,8 +30,8 @@
   en: 607cf7a9e6e6a2ac
   zh: 1bb2640caf7b6d0e
 /desktop-packaging/unsigned-windows-test-installer:
-  en: f429bc0c280e2dfa
-  zh: 4adbcc9e906bdf80
+  en: 2599289e48aa1ba6
+  zh: c3a53c28e1744218
 /desktop-packaging/local-macos-dmg-without-release-signing:
   en: 529da89d13d63d8a
   zh: 9ba05c080e1d9c4c
@@ -48,11 +48,11 @@
   en: b42f103358d0dfd7
   zh: a534164ad9eb00da
 /desktop-packaging/runtime-file-selection-and-installation-checks:
-  en: b6530e36cb9d78d3
-  zh: 0f3a9e4c0244aa2c
+  en: 2fe068b8e5457518
+  zh: 20d833d58b7b5d8f
 /desktop-packaging/desktop-runtime-preparation:
-  en: 3232552b6d56d3e4
-  zh: c43ce3579c60c609
+  en: 5148c16a6c6a167f
+  zh: 0d452af694181d90
 /desktop-packaging/installation-and-release-verification:
   en: adb37c54d0e21656
   zh: 77ff6404471a5783

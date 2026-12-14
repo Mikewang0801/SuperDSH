@@ -1,6 +1,6 @@
 # DSHU 开发交接
 
-当前基线是已发布的 `v2026.12.07.0`；下一版的范围、勾选台账与发版门见[下一版台账](requirements/2026-12-08-next-release-todo.md)。2026-12-07 之前的交付、开发、Linux 测试与恢复记录归档在[历史归档](archive/2026-12-08-handoff-history.md)。
+当前基线为 [v2026.12.12.2](https://github.com/Water-Run/deepseek-harness-uncensored/releases/tag/v2026.12.12.2)。下一版工作见[下一版范围定稿](requirements/2026-12-13-next-release-plan.md)、[下一版台账](requirements/2026-12-13-next-release-todo.md)和[后续任务](TODO.md)；上版发布记录见[2026.12.12.2 台账](requirements/2026-12-08-next-release-todo.md)，2026-12-07 之前的交付记录见[历史归档](archive/2026-12-08-handoff-history.md)。
 
 ## 发布定义（强制）
 
@@ -13,19 +13,26 @@
 - Linux x64：DEB、RPM
 - Linux arm64：DEB
 
-还要同步上传各平台更新索引（`latest.yml`、`latest-mac.yml`、`latest-linux.yml`、`latest-linux-arm64.yml`），Release 正文列出全部附件的名称、大小与 SHA-256。任一平台附件或测试回执缺失时，Release 不得标为正式版或 Latest。
+同步上传 macOS 更新 ZIP、Windows EXE 与 macOS ZIP 的两份 blockmap 及四份更新索引。正文列出五个安装包与 SHA-256，收集目录保留全部 12 个文件的大小和摘要。任一平台附件或测试回执缺失时，Release 不得标为正式版或 Latest。
 
 打包/测试主机：Windows x64 用 `blue`（`192.168.10.104`），Linux x64 的 DEB 用 yynicepc（x86_64 Debian，`ssh red` 或 `ssh -p 26022 yynicepc@evader84.picp.io`），Linux x64 的 RPM 用 waterrun 跳板机本身（Rocky Linux，`ssh -p 22222 waterrun@evader84.picp.io`）；Mac Studio（跳板后 `ssh yymacstudio`）与 DGX Spark（跳板后 `ssh dgxspark`）。验收命令与平台矩阵见[发布交接文档](requirements/2026-11-25-release-handoff.md#全平台发布门槛)。
 
 ## 下一正式版
 
-线上基准为 `v2026.12.07.0`（12 个附件，五个安装包全 unsigned）：DSHU `2026.12.07.0`、DSH `0.2.3-alpha.3`、REA `7.0.0`（274 项工具）、Kuna `1.1000`、dsh-purge Community `1.7.26`。tag 指向 `6b294b52`；Windows 包构建于 `723b3cee`，与其余四个只差文档。
+先看[当前缺口清单](requirements/2026-12-14-release-gaps.md)。下列升级目标沿用 12 月 13 日的计划。`rc.2` 是待评估的候选版本。
 
-下一版范围按操作者 2026-12-08 的确认件定稿，见[下一版范围定稿](requirements/2026-12-07-following-release-plan.md)与[下一版台账](requirements/2026-12-08-next-release-todo.md)：删除保护先做，安装器与卸载器收尾，三处提示词（网安、逆向的工具调用积极性，写作的文学质感）与两处去实验性，旁问与会话面板按钮对换，PR #44 剩余项，新对话缺省模式三档，内核改为跟随 alpha 只引入变更项，Seep 知识层随包，dsh-purge 发版前检查。内核策略见[跟进策略](requirements/2026-12-01-kernel-tracking-policy.md)。
+下一版范围已于 2026-12-13 定稿，全仓分支已收束为仅存 `main`，详见[范围定稿](requirements/2026-12-13-next-release-plan.md)与[本版台账](requirements/2026-12-13-next-release-todo.md)。核心内容包括：
 
-`main` 上已合入但未进任何安装包、随下一版首次交付的提交：Daybreak 权限与凭据修复 `3238e1c297`、PR #44 三批 `9adf5d6a92`／`2f39658ac9`／`1bb3252ff4`（PR 以 `1140cdd7a9` 合并，暂缓项未引入）、`alpha.4` 首批 6 项与第二批 `I01–I15`（累计 33 个上游提交）、Seep 知识层、删除保护、三模式规定动作、新对话缺省模式三档、按钮对换、写作资料界面、工作区搜索框修复与 `#48`/`#49`/`#50`。安装器与卸载器界面重做（`7680331fb2`、`b76b78defc`）已保留在远端分支 `next/installer-ui`（`9cf71e7f81`），`main` 回退至 `v2026.12.07.0` 安装器与卸载器（保留 `#48` Kuna 文件检查）。逐条见台账零.2。
+- **新安装器与卸载器**：此前保留在 `next/installer-ui` 的完整实现已恢复进 `main`（保留 `#48` Kuna 文件检查与 `8882036e13` 版本比较修正），待本版出包后完成 `verify:desktop-sandbox` 与实机／视觉矩阵验收。
+- **独立代理、目标保护与首次导引**已接入默认组合。前两项保持关闭，首次启动通过 DSHU 黑化动画单页直接进入。普通 MCP 按会话分流，目标保护可从已配置连接创建规则。
+- **`dsh-purge` 核心升级至 `v1.7.33`**：审计上游 `v1.7.26...v1.7.33`（含 0.3.0 提示词适配检查与补丁 `#18` 判定），同步锁、元数据、夹具与验证。
+- **内核升级至 DeepSeek Harness `0.3.0-rc.1`**：拉取并分诊 `dsh-v0.3.0-rc.1`（领先 `0.2.3-alpha.4` 共 765 提交），排查上游 `client-ui-sidechat` `/side` 冲突及会话格式／SDK 变更。
 
-仍未交付：真实目标保护（`packages/guard/target-protection` 只有源码，没有 bundle 挂载行）、PTC Python 运行时与个性化推荐。源码身份见 `kernel/0.2.3-alpha.4/source.json` 与 `product.json`。
+当前源码树尚处于升级前基线：已发布安装包为 `2026.12.12.2`，工作区 `product.json` 仍为 `2026.12.12.0`，内核为 DeepSeek Harness `0.2.3-alpha.4`，REA 为 `7.0.0`，Kuna 为 `1.1000`，dsh-purge Community 为 `1.7.26`。
+
+上版覆盖 24 组功能和 5 组迁移，8 组暂缓。见[内核核查](../kernel/0.2.3-alpha.4/integration.md)和[逐项核查](../发布稿/更新核查-2026.12.12.0.md)。#47 其余反馈仍延后，不自动纳入本版。
+
+仍未交付：PTC Python 运行时与个性化推荐。源码身份见 `kernel/0.2.3-alpha.4/source.json` 与 `product.json`。
 
 打包机归属：Windows x64 在 `blue`（`192.168.10.104`），Linux x64 的 DEB 在 `red`（Debian 13），RPM 在 waterrun 跳板机本身（Rocky Linux，`ssh -p 22222 waterrun@evader84.picp.io`），Linux arm64 在 `dgxspark`，macOS arm64 在 `yymacstudio`；步骤见[远端打包手册](requirements/2026-12-07-remote-packaging-runbook.md)。
 
@@ -33,11 +40,11 @@
 
 1. **对齐功能与测试。** 文件操作装配已修复。子智能体启动保留 `INVALID_CWD` 和脱敏消息；冷缓存实测了 macOS、Windows 与 Linux 的 CUA 取包条件。[定向检验](requirements/2026-12-10-selected-verification.md) · [回归证据](requirements/2026-12-10-desktop-regressions.md#工作目录与-cua)。`windows-cli-signals.spec.ts` 另有满载并发下 SIGINT 偶发失败的历史记录。GitHub Actions 最近一次可见运行于 2026-10-22 失败。关于页的组件状态须与实际安装内容一致。[上一版逐项对照](requirements/2026-11-25-release-handoff.md#从上一版建立逐项差异表) · [专项待办](requirements/2026-11-25-release-handoff.md#专项维护者待办)
 2. **验收最终安装文件。** 对同一源码树，从首发版和上一正式版分别升级，核对含输入建议与保护审计的旧对话、旁问计费、签名和实际在线更新。[五件套实测](requirements/2026-11-25-release-handoff.md#同一源码树的五件套演练) · [旧会话复验](requirements/2026-11-25-release-handoff.md#含保护审计的旧会话) · [平台矩阵](requirements/2026-11-25-release-handoff.md#桌面与平台验收) · [Windows 静置](requirements/2026-11-25-release-handoff.md#issue-26-的-windows-静置卡死)
-3. **准备发行正文。** 编辑[下一版 Release 说明](../发布稿/Release-下一版.md)。在候选根目录用 `deliver:github --notes-file` 传入定稿，生成含下载表、五个文件的可见 SHA-256 和更新器清单的 `release-notes.md`。[完整命令](requirements/2026-11-25-release-handoff.md#发布前最后一次核对) · [两个旧版的更新路径](requirements/2026-11-25-release-handoff.md#两个已发布版本如何发现新安装包)
+3. **准备发行正文。** 编辑[下一版 Release 说明](../发布稿/Release-下一版.md)。在候选根目录用 `deliver:github --notes-file` 传入定稿，生成含下载表、五个文件的可见 SHA-256 和更新器清单的 `release-notes.md`。[收集和暂存](../apps/desktop/publishing/README.zh.md) · [两个旧版的更新路径](requirements/2026-11-25-release-handoff.md#两个已发布版本如何发现新安装包)
 
 ### 关联 Issue
 
-2026-12-10 核对 GitHub，开放 Issue 共三条。
+2026-12-12 核对 GitHub，开放 Issue 共三条。
 
 - **Windows 更新时 Kuna 被删除。** 报告者核对出随包文件和上游文件摘要一致，火绒检测结论待厂商确认。安装器现将 `kuna.exe` 纳入替换目录前的非空普通文件检查，失败时走已有退出与记录路径。处置依据为代码核对，未做杀软隔离或回滚实机验收。[#48](https://github.com/Water-Run/deepseek-harness-uncensored/issues/48)
 - **模型行为报告。** 已修复第三方隐私拒答被自动重试的问题（`0041d9f831`），增加了住址、查找方法及公开字段对照。2026-12-11 操作者确认本版不继续处理 `#47` 其余项，延至再下一版。复验方式和本轮样本结论见[隐私回归](requirements/2026-12-10-desktop-regressions.md#第三方隐私)。[#47](https://github.com/Water-Run/deepseek-harness-uncensored/issues/47)
@@ -47,13 +54,13 @@
 
 #29 于 12 月 8 日关闭，#30、#31、#32 此前已关闭，#37、#39、#40、#42、#43 随 `v2026.12.07.0` 关闭。[Issue 回复记录](requirements/2026-12-07-issue-replies.md) · [历史归档](archive/2026-12-08-handoff-history.md#关联-issue)
 
-下一版出包后按实际复验版本在对应 issue 追加评论；#29 的知识层一半随本版交付。
+#29 的 Seep 资料已随 `v2026.12.12.2` 交付。Issue 跟进仍单列在[后续任务](TODO.md)。
 
 ## 当前交付
 
-`v2026.12.07.0` 于 2026-12-07 发布：12 个资产，正文含五行说明、安装表与 SHA-256 校验块。tag 指向 `6b294b52`；Windows 包构建于 `723b3cee`，与其余四个只差文档。Linux x64 的 DEB 与 RPM 来自同一次 Rocky 打包（更新索引里的摘要必须与上传文件一致）。2026-12-11 已执行 `verify-release.mjs --tag v2026.12.07.0` 9/9 PASS，并回填 [Release-2026.12.07.0.md](../发布稿/Release-2026.12.07.0.md)。
+[v2026.12.12.2](https://github.com/Water-Run/deepseek-harness-uncensored/releases/tag/v2026.12.12.2) 于 2026-12-12 发布。五个未签名安装包与标签均来自 `313cfad626`，本机和 Fedora 已复核 12 个附件与四份更新索引。见[正文与安装包摘要](../发布稿/Release-2026.12.12.2.md)。
 
-`main` 的 `product.json`、`apps/desktop/package.json` 与 `apps/cli/package.json` 已升至 `2026.12.11.0`（`README.md` 正式版徽标待正式发布后同步）。
+工作区产品版本 `2026.12.12.0` 是当天的版本下限，正式构建序号为 `2`。分机打包时要显式传入相同的 `--build-version`，以免保留产物的差异导致各机自动编号不一致。
 
 ## 恢复与历史
 
