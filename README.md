@@ -27,6 +27,10 @@
 > [!TIP]
 > 如果你正在寻找既完整保留 **dsh-purge 破甲体验、网安/逆向专项工具链（REA 7.0.0 + Kuna）、旁问/随问协作与跨对话记忆**，又补齐了 **七大模式、全局 Token 热力图、多服务商模板、全文搜索与语音交互** 的独立个人工作台，SuperDSH 就是开箱即用的终点站。
 
+## 🎬 产品演示视频
+
+https://github.com/user-attachments/assets/fb1b46cb-0cb3-4caf-999c-f75a5cc48c9c
+
 ---
 
 ## 为什么选择 SuperDSH

@@ -27,6 +27,10 @@ Instead of hard-patching core runtime files, SuperDSH follows a **plugin-first (
 > [!TIP]
 > If you want all of DSHU's out-of-the-box capabilities (**dsh-purge prompts, Security / Reverse toolchains with REA 7.0.0 + Kuna, `/side` and `/btw` side conversations, and cross-session memory**) paired with **7 specialized agent modes, cross-session Token analytics, 1-click API provider templates, full-text sidebar search, and native speech controls**, SuperDSH gives you everything in one package.
 
+## 🎬 Product Walkthrough Video
+
+https://github.com/user-attachments/assets/fb1b46cb-0cb3-4caf-999c-f75a5cc48c9c
+
 ---
 
 ## Why SuperDSH
