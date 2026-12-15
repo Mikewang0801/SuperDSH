@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { expect, it } from 'vitest'
-import { directoryInstallerExits, directoryInstallerShortcuts, directoryInstallSection, directoryUninstaller, installWindowsDirectoryInstaller, windowsExecutableResources } from '../scripts/windows-directory-installer.mjs'
+import { directoryInstallerExits, directoryInstallerShortcuts, directoryInstallSection, directoryUninstaller, installWindowsDirectoryInstaller, windowsExecutableResources, windowsNsisVersionKeys } from '../scripts/windows-directory-installer.mjs'
 
 const require = createRequire(import.meta.url)
 const section = readFileSync(join(dirname(require.resolve('app-builder-lib/package.json')),
@@ -89,6 +89,24 @@ it('rewrites only the Windows executable display metadata', () => {
   expect(original.versionStrings.ProductName).toBe(oldName)
   const unrelated = { ...original, versionStrings: { FileDescription: 'Other', ProductName: 'Other' } }
   expect(windowsExecutableResources(unrelated)).toBe(unrelated)
+})
+
+it('rewrites NSIS PE display names and calendar versions', () => {
+  const keys = [
+    '/LANG=1033 ProductName "DeepSeek Harness Uncensored"',
+    '/LANG=1033 FileDescription "DeepSeek Harness Uncensored"',
+    '/LANG=1033 ProductVersion "2026.1215.0"',
+    '/LANG=1033 FileVersion "2026.1215.0"',
+    '/LANG=1033 CompanyName "Mikewang0801"',
+  ]
+  expect(windowsNsisVersionKeys(keys, '2026.12.15.0')).toEqual([
+    '/LANG=1033 ProductName "SuperDSH"',
+    '/LANG=1033 FileDescription "SuperDSH"',
+    '/LANG=1033 ProductVersion "2026.12.15.0"',
+    '/LANG=1033 FileVersion "2026.12.15.0"',
+    '/LANG=1033 CompanyName "Mikewang0801"',
+  ])
+  expect(() => windowsNsisVersionKeys(keys.slice(0, 3), '2026.12.15.0')).toThrow('version resources changed')
 })
 
 it('installs the executable resource adapter once and parses the shipped ICO', () => {

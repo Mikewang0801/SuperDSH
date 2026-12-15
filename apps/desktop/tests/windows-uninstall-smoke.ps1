@@ -6,7 +6,7 @@ param([Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$P
     [Parameter(Mandatory)][string]$Version,
     [switch]$SilentOnly)
 $ErrorActionPreference = 'Stop'
-$repositoryUrl = 'https://github.com/Water-Run/deepseek-harness-uncensored'
+$repositoryUrl = 'https://github.com/Mikewang0801/SuperDSH'
 $rawCopy = (Get-Content (Join-Path $PSScriptRoot "../installer/locales/$Language.json") -Encoding UTF8 -Raw | ConvertFrom-Json).uninstaller
 $copy = @{}
 foreach ($property in $rawCopy.PSObject.Properties) { $copy[$property.Name] = $property.Value.Replace('{productName}', $ProductName) }

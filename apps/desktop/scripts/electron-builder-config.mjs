@@ -315,6 +315,8 @@ export function createElectronBuilderConfig(
     nsis: {
       shortcutName: 'SuperDSH',
       uninstallDisplayName: 'SuperDSH',
+      installerIcon: fileURLToPath(new URL('../resources/icon-windows.ico', import.meta.url)),
+      uninstallerIcon: fileURLToPath(new URL('../resources/icon-windows.ico', import.meta.url)),
       installerSidebar: join(buildPaths.root, 'installer-ui', 'uninstaller-sidebar.bmp'),
       uninstallerSidebar: join(buildPaths.root, 'installer-ui', 'uninstaller-sidebar.bmp'),
       include: fileURLToPath(new URL('./installer.nsh', import.meta.url)),

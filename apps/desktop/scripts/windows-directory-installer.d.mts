@@ -35,5 +35,10 @@ export function windowsExecutableResources<T extends { versionStrings?: Readonly
   opts: T, expectedProductName?: string, displayName?: string,
 ): T
 
+/** Rewrite NSIS PE version and display strings without changing executable identity or unvalidated fields. */
+export function windowsNsisVersionKeys(
+  entries: readonly string[], versionDisplay?: string, expectedProductName?: string, displayName?: string,
+): string[]
+
 /** Install the build-only adapter while retaining signed uninstaller generation. */
 export function installWindowsDirectoryInstaller(): void

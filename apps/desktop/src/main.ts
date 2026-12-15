@@ -276,8 +276,10 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
     minWidth: 520,
     minHeight: 600,
     show,
-    ...process.platform === 'linux' ? { icon: app.isPackaged ? join(process.resourcesPath, 'icon.png')
-      : join(app.getAppPath(), 'resources', 'icon.png') } : {},
+    ...(process.platform === 'linux' || process.platform === 'win32') ? {
+      icon: app.isPackaged ? join(process.resourcesPath, 'icon.png')
+        : join(app.getAppPath(), 'resources', process.platform === 'win32' ? 'icon-windows.png' : 'icon.png'),
+    } : {},
     ...(process.platform === 'win32' && primary ? {
       backgroundColor: chromeFallbackFill(),
       titleBarStyle: 'hidden' as const,
@@ -786,6 +788,13 @@ async function main(): Promise<void> {
   }
 
   const manifest: unknown = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'))
+  if (process.platform === 'win32') {
+    const appId = typeof manifest === 'object' && manifest !== null && 'dshDesktopAppId' in manifest
+      && typeof manifest.dshDesktopAppId === 'string' && manifest.dshDesktopAppId !== ''
+      ? manifest.dshDesktopAppId
+      : 'com.deepseek.dsh.uncensored'
+    app.setAppUserModelId(appId)
+  }
   const updateChannel = desktopUpdateChannel(manifest)
   const updates = new DesktopUpdateCoordinator(
     publishUpdate,

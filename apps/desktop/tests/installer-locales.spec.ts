@@ -26,8 +26,10 @@ it('generates the two DSHU languages from the resources that select packaged lan
   expect(source.match(/^LangString /gmu)).toHaveLength(114)
   expect(source).toContain('LangString INSTALLER_DOWNGRADE ${LANG_ENGLISH}')
   expect(source).toContain('LangString INSTALLER_VERSION_UNKNOWN ${LANG_SIMPCHINESE}')
-  expect(source).toContain('LangString INSTALLER_PRODUCT_TITLE ${LANG_ENGLISH} "DSHU — ${PRODUCT_NAME}"')
-  expect(source).toContain('LangString INSTALLER_IDENTITY ${LANG_SIMPCHINESE} "独立安装，可与官方版 DeepSeek Harness Uncensored 并存"')
+  expect(source).toContain('LangString INSTALLER_PRODUCT_TITLE ${LANG_ENGLISH} "SuperDSH"')
+  expect(source).toContain('LangString INSTALLER_UNINSTALL_TITLE ${LANG_SIMPCHINESE} "卸载 SuperDSH"')
+  expect(source).toContain('LangString UNINSTALLER_PRODUCT ${LANG_SIMPCHINESE} "SuperDSH"')
+  expect(source).toContain('LangString INSTALLER_IDENTITY ${LANG_SIMPCHINESE} "SuperDSH 独立安装，可与官方版 DeepSeek Harness 并存"')
   const chinese = locales.filter(locale => locale.id === 'zh_CN')
   expect(renderInstallerStrings(chinese)).not.toContain('${LANG_ENGLISH}')
 })
@@ -46,7 +48,7 @@ it.each([
   ['missing percent escape', (resource: ReturnType<typeof readInstallerLocales>[number]) => { resource.strings.INSTALLER_NATIVE_PROGRESS = '%d%' }, 'format placeholders'],
   ['extra format specifier', (resource: ReturnType<typeof readInstallerLocales>[number]) => { resource.strings.INSTALLER_NATIVE_PROGRESS = '%d%% %q' }, 'format placeholders'],
   ['translated command', (resource: ReturnType<typeof readInstallerLocales>[number]) => { resource.strings.INSTALLER_THEME_ERROR = 'Use /THEME=claro.' }, 'format placeholders'],
-  ['missing product name', (resource: ReturnType<typeof readInstallerLocales>[number]) => { resource.strings.INSTALLER_PRODUCT_TITLE = 'DSHU' }, 'format placeholders'],
+  ['missing report path placeholder', (resource: ReturnType<typeof readInstallerLocales>[number]) => { resource.strings.INSTALLER_EXTRACT_SAVED = 'Saved' }, 'format placeholders'],
   ['duplicate language', (resource: ReturnType<typeof readInstallerLocales>[number]) => { resource.nsisLanguage = 'ENGLISH' }, 'duplicate NSIS language'],
   ['invisible character', (resource: ReturnType<typeof readInstallerLocales>[number]) => { resource.strings.INSTALLER_INSTALL = 'Install\u200b' }, 'invisible'],
   ['byte-order mark', (resource: ReturnType<typeof readInstallerLocales>[number]) => { resource.strings.INSTALLER_INSTALL = 'Install\ufeff' }, 'invisible'],

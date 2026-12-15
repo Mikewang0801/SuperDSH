@@ -3,7 +3,7 @@
 !include "FileFunc.nsh"
 !define INSTALLER_SOURCE_DIR "${__FILEDIR__}\..\installer"
 !define /ifndef INSTALLER_BUILD_DIR "${__FILEDIR__}\..\.desktop-build\targets\win-x64\installer-ui"
-!define DSHU_REPOSITORY_URL "https://github.com/Water-Run/deepseek-harness-uncensored"
+!define DSHU_REPOSITORY_URL "https://github.com/Mikewang0801/SuperDSH"
 
 ManifestDPIAware true
 !ifndef BUILD_UNINSTALLER
@@ -139,6 +139,7 @@ ManifestDPIAware true
 
 !macro customUnInstall
   Call un.CleanData
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend
 
 !macro customPageAfterChangeDir
@@ -378,6 +379,7 @@ ManifestDPIAware true
   !insertmacro dshFinishDirectories
   Delete "$DESKTOP\DeepSeek Harness Uncensored.lnk"
   Delete "$SMPROGRAMS\DeepSeek Harness Uncensored.lnk"
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   ${If} $RestartStatusJob != ""
   ${AndIf} $RestartStatusJob != 0
     System::Call 'kernel32::CloseHandle(p $RestartStatusJob)'

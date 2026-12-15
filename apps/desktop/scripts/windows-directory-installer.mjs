@@ -111,6 +111,28 @@ export function windowsExecutableResources(opts, expectedProductName = 'DeepSeek
   } }
 }
 
+/** Rewrite NSIS PE version and display strings without changing executable identity or unvalidated fields. */
+export function windowsNsisVersionKeys(
+  entries,
+  versionDisplay,
+  expectedProductName = 'DeepSeek Harness Uncensored',
+  displayName = WINDOWS_DISPLAY_NAME,
+) {
+  const fields = new Set()
+  const result = entries.map((entry) => {
+    const versionMatch = /^(\/LANG=\d+ (ProductVersion|FileVersion)) "[^"]*"$/u.exec(entry)
+    if (versionMatch !== null) {
+      fields.add(versionMatch[2])
+      return versionDisplay === undefined ? entry : `${versionMatch[1]} "${versionDisplay}"`
+    }
+    const nameMatch = /^(\/LANG=\d+ (?:ProductName|FileDescription)) "([^"]*)"$/u.exec(entry)
+    if (nameMatch !== null && nameMatch[2] === expectedProductName) return `${nameMatch[1]} "${displayName}"`
+    return entry
+  })
+  if (versionDisplay !== undefined && fields.size !== 2) throw new Error('Desktop NSIS version resources changed')
+  return result
+}
+
 /** Install the build-only NSIS adapter without replacing electron-builder's signed bootstrap path. */
 export function installWindowsDirectoryInstaller() {
   // The package entry initializes the platform classes before their mutually dependent leaves.
@@ -132,19 +154,11 @@ export function installWindowsDirectoryInstaller() {
   const execute = prototype.executeMakensis
   prototype.executeMakensis = function (defines, commands, ...args) {
     const version = parseCalendarVersion(this.packager.appInfo.version)
-    if (version === undefined) return execute.call(this, defines, commands, ...args)
     if (!Array.isArray(commands.VIAddVersionKey)) throw new Error('Desktop NSIS version resources changed')
-    const fields = new Set()
-    const versionKeys = commands.VIAddVersionKey.map((entry) => {
-      const match = /^(\/LANG=\d+ (ProductVersion|FileVersion)) "[^"]*"$/u.exec(entry)
-      if (match === null) return entry
-      fields.add(match[2])
-      return `${match[1]} "${version.display}"`
-    })
-    if (fields.size !== 2) throw new Error('Desktop NSIS version resources changed')
+    const versionKeys = windowsNsisVersionKeys(commands.VIAddVersionKey, version?.display)
     return execute.call(this, defines, {
       ...commands,
-      VIProductVersion: version.display,
+      ...(version === undefined ? {} : { VIProductVersion: version.display }),
       VIAddVersionKey: versionKeys,
     }, ...args)
   }
