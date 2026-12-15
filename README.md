@@ -14,7 +14,7 @@
 [![基线](https://img.shields.io/badge/基线-DSHU%202026.12.12.0%20%2F%20DSH%200.3.1-15803D?style=flat-square)](product.json)
 [![许可](https://img.shields.io/badge/许可-GPL--3.0--or--later-A16207?style=flat-square)](LICENSE)
 
-[为什么选择 SuperDSH](#为什么选择-superdsh) | [独家八大增强](#superdsh-独家八大增强) | [七大专业模式](#一七大智能体模式矩阵) | [用量可视化](#二kettu-风格-token-用量统计看板) | [下载与打包](#多平台安装包下载与发布) | [架构设计](#插件化架构总览) | [内测反馈群](#内测交流与问题反馈) | [致谢](#致谢与开源许可)
+[为什么选择 SuperDSH](#为什么选择-superdsh) | [独家八大增强](#superdsh-独家八大增强) | [七大专业模式](#一七大智能体模式矩阵) | [用量可视化](#二kettu-风格-token-用量统计看板) | [下载与打包](#多平台安装包下载与发布) | [架构设计](#插件化架构总览) | [内测反馈群](#内测交流与问题反馈) | [Star History](#star-history) | [致谢](#致谢与开源许可)
 
 </div>
 
@@ -348,6 +348,20 @@ pnpm install --prefer-offline && pnpm run build:plugins
   <img src="docs/assets/superdsh/beta-wechat-group.jpg" width="280" alt="SuperDSH 微信内测群二维码">
   <p><sub>微信扫码加入「SuperDSH 内测群」（微信群二维码 7 天内有效；如已过期，请在 GitHub Issues 留言获取最新二维码）</sub></p>
 </div>
+
+---
+
+<a id="star-history"></a>
+
+## 🌟 Star History
+
+<a href="https://www.star-history.com/#Mikewang0801/SuperDSH&type=date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Mikewang0801/SuperDSH&type=date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=Mikewang0801/SuperDSH&type=date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=Mikewang0801/SuperDSH&type=date" />
+  </picture>
+</a>
 
 ---
 

@@ -11,10 +11,10 @@
 [![Repository](https://img.shields.io/badge/SuperDSH-Mikewang0801-4F7CFF?style=flat-square&logo=github)](https://github.com/Mikewang0801/SuperDSH)
 [![Releases](https://img.shields.io/badge/Releases-Windows%20%7C%20macOS%20%7C%20Linux-2563EB?style=flat-square)](https://github.com/Mikewang0801/SuperDSH/releases)
 [![Arch](https://img.shields.io/badge/Arch-x64%20%7C%20arm64-334155?style=flat-square)](https://github.com/Mikewang0801/SuperDSH/actions/workflows/superdsh-release.yml)
-[![Base](https://img.shields.io/badge/Base-DSHU%202026.12.11.0%20%2F%20DSH%200.2.3--alpha.4-15803D?style=flat-square)](product.json)
+[![Base](https://img.shields.io/badge/Base-DSHU%202026.12.12.0%20%2F%20DSH%200.3.1-15803D?style=flat-square)](product.json)
 [![License](https://img.shields.io/badge/License-GPL--3.0--or--later-A16207?style=flat-square)](LICENSE)
 
-[Why SuperDSH](#why-superdsh) | [8 Exclusive Upgrades](#eight-superdsh-enhancements) | [7 Agent Modes](#1-seven-specialized-agent-modes) | [Usage Analytics](#2-kettu-inspired-token-usage-dashboard) | [Downloads & Packaging](#multi-platform-downloads-and-release-builds) | [Architecture](#modular-architecture-overview) | [Beta Feedback](#beta-community-and-feedback) | [Credits](#credits-and-license)
+[Why SuperDSH](#why-superdsh) | [8 Exclusive Upgrades](#eight-superdsh-enhancements) | [7 Agent Modes](#1-seven-specialized-agent-modes) | [Usage Analytics](#2-kettu-inspired-token-usage-dashboard) | [Downloads & Packaging](#multi-platform-downloads-and-release-builds) | [Architecture](#modular-architecture-overview) | [Beta Feedback](#beta-community-and-feedback) | [Star History](#star-history) | [Credits](#credits-and-license)
 
 </div>
 
@@ -346,6 +346,20 @@ Welcome to join the **SuperDSH Beta Group** on WeChat to report installation, ru
   <img src="docs/assets/superdsh/beta-wechat-group.jpg" width="280" alt="SuperDSH Beta WeChat Group QR Code">
   <p><sub>Scan with WeChat to join the SuperDSH Beta Group (WeChat group QR codes are valid for 7 days; if expired, please leave a note in GitHub Issues for an updated invite)</sub></p>
 </div>
+
+---
+
+<a id="star-history"></a>
+
+## 🌟 Star History
+
+<a href="https://www.star-history.com/#Mikewang0801/SuperDSH&type=date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Mikewang0801/SuperDSH&type=date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=Mikewang0801/SuperDSH&type=date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=Mikewang0801/SuperDSH&type=date" />
+  </picture>
+</a>
 
 ---
 
