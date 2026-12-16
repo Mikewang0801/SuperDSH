@@ -156,3 +156,8 @@ it('verifies recorded executable permissions only on Unix', async () => {
 it.each(['../outside', '/absolute', 'C:/absolute', 'a\\b', 'a//b', './a'])('rejects nonportable path %s', (path) => {
   expect(() => runtimePath('/runtime', path)).toThrow(/invalid relative path/u)
 })
+it('reports added, removed, and changed paths when integrity verification fails', async () => {
+  const dsh = join(fixture(), 'dsh')
+  writeFileSync(join(dsh, 'extra.tmp'), 'extra')
+  await expect(verifyDesktopRuntime(dsh, '1.0.0')).rejects.toThrow(/integrity verification failed \(added\(1\): extra\.tmp\)/u)
+})

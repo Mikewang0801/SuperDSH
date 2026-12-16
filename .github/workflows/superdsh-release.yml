@@ -223,11 +223,12 @@ jobs:
           DSH_DESKTOP_BUILD_VERSION: ${{ needs.prepare-meta.outputs.version }}
         shell: bash
         run: |
+          set -o pipefail
           for attempt in 1 2; do
-            if pnpm --filter @deepseek-ai/dsh-desktop run package:mac:arm64:unsigned -- --build-version "${{ needs.prepare-meta.outputs.version }}"; then
+            if pnpm --filter @deepseek-ai/dsh-desktop run package:mac:arm64:unsigned -- --build-version "${{ needs.prepare-meta.outputs.version }}" 2>&1 | tee /tmp/mac-build.log; then
               exit 0
             fi
-            if [[ "$attempt" -eq 2 ]]; then
+            if [[ "$attempt" -eq 2 ]] || ! grep -Eq 'hdiutil|DMGError|Resource busy' /tmp/mac-build.log; then
               exit 1
             fi
             for vol in /Volumes/DeepSeek* /Volumes/SuperDSH*; do
@@ -276,11 +277,12 @@ jobs:
           DSH_DESKTOP_BUILD_VERSION: ${{ needs.prepare-meta.outputs.version }}
         shell: bash
         run: |
+          set -o pipefail
           for attempt in 1 2; do
-            if pnpm --filter @deepseek-ai/dsh-desktop run package:mac:x64:unsigned -- --build-version "${{ needs.prepare-meta.outputs.version }}"; then
+            if pnpm --filter @deepseek-ai/dsh-desktop run package:mac:x64:unsigned -- --build-version "${{ needs.prepare-meta.outputs.version }}" 2>&1 | tee /tmp/mac-build.log; then
               exit 0
             fi
-            if [[ "$attempt" -eq 2 ]]; then
+            if [[ "$attempt" -eq 2 ]] || ! grep -Eq 'hdiutil|DMGError|Resource busy' /tmp/mac-build.log; then
               exit 1
             fi
             for vol in /Volumes/DeepSeek* /Volumes/SuperDSH*; do

@@ -257,6 +257,36 @@ export function readDesktopRuntimeForStartup(root: string, expectedVersion?: str
  * @param target - Required execution target; defaults to the current process.
  * @returns Validated runtime descriptor.
  */
+interface RuntimeFileEntry {
+  readonly path: string
+}
+
+function describeIntegrityMismatch(expected: readonly RuntimeFileEntry[], actual: readonly RuntimeFileEntry[]): string {
+  const index = (items: readonly RuntimeFileEntry[]) => new Map(items.map(item => [item.path, JSON.stringify(item)]))
+  const expectedMap = index(expected)
+  const actualMap = index(actual)
+  const added = [...actualMap.keys()].filter(path => !expectedMap.has(path))
+  const removed = [...expectedMap.keys()].filter(path => !actualMap.has(path))
+  const changed = [...actualMap.entries()]
+    .filter(([path, serialized]) => {
+      const baseline = expectedMap.get(path)
+      return baseline !== undefined && baseline !== serialized
+    })
+    .map(([path]) => path)
+  const formatGroup = (label: string, paths: readonly string[]): string | undefined =>
+    paths.length === 0
+      ? undefined
+      : `${label}(${paths.length}): ${paths.slice(0, 10).join(', ')}${paths.length > 10 ? ', ...' : ''}`
+  const details = [
+    formatGroup('added', added),
+    formatGroup('removed', removed),
+    formatGroup('changed', changed),
+  ].filter((part): part is string => part !== undefined)
+  return details.length === 0
+    ? 'desktop runtime: integrity verification failed'
+    : `desktop runtime: integrity verification failed (${details.join('; ')})`
+}
+
 export async function verifyDesktopRuntime(
   root: string, expectedVersion: string, target: { platform: NodeJS.Platform; arch: string } = process,
 ): Promise<DesktopRuntimeDescriptor> {
@@ -270,10 +300,12 @@ export async function verifyDesktopRuntime(
   }
   const actual = await inventoryRuntimeConcurrently(root)
   // Windows has no portable Unix executable permission bits.
-  const comparable = (items: readonly DesktopRuntimeFile[]): unknown => process.platform === 'win32'
+  const comparable = (items: readonly DesktopRuntimeFile[]) => process.platform === 'win32'
     ? items.map(({ executable: _executable, ...item }) => item) : items
-  if (JSON.stringify(comparable(descriptor.files)) !== JSON.stringify(comparable(actual))) {
-    throw new Error('desktop runtime: integrity verification failed')
+  const expectedItems = comparable(descriptor.files)
+  const actualItems = comparable(actual)
+  if (JSON.stringify(expectedItems) !== JSON.stringify(actualItems)) {
+    throw new Error(describeIntegrityMismatch(expectedItems, actualItems))
   }
   return descriptor
 }
