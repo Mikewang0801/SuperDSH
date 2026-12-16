@@ -216,10 +216,27 @@ jobs:
         with:
           node-version: '24'
       - run: pnpm install --frozen-lockfile
+      - name: Disable Spotlight indexing for DMG packaging
+        run: sudo mdutil -a -i off || true
       - name: Build macOS arm64 packages
         env:
           DSH_DESKTOP_BUILD_VERSION: ${{ needs.prepare-meta.outputs.version }}
-        run: pnpm --filter @deepseek-ai/dsh-desktop run package:mac:arm64:unsigned -- --build-version "${{ needs.prepare-meta.outputs.version }}"
+        shell: bash
+        run: |
+          for attempt in 1 2; do
+            if pnpm --filter @deepseek-ai/dsh-desktop run package:mac:arm64:unsigned -- --build-version "${{ needs.prepare-meta.outputs.version }}"; then
+              exit 0
+            fi
+            if [[ "$attempt" -eq 2 ]]; then
+              exit 1
+            fi
+            for vol in /Volumes/DeepSeek* /Volumes/SuperDSH*; do
+              if [[ -d "$vol" ]]; then
+                hdiutil detach "$vol" -force || true
+              fi
+            done
+            sleep 5
+          done
       - name: Stage macOS arm64 installers
         shell: bash
         run: |
@@ -252,10 +269,27 @@ jobs:
         with:
           node-version: '24'
       - run: pnpm install --frozen-lockfile
+      - name: Disable Spotlight indexing for DMG packaging
+        run: sudo mdutil -a -i off || true
       - name: Build macOS x64 packages
         env:
           DSH_DESKTOP_BUILD_VERSION: ${{ needs.prepare-meta.outputs.version }}
-        run: pnpm --filter @deepseek-ai/dsh-desktop run package:mac:x64:unsigned -- --build-version "${{ needs.prepare-meta.outputs.version }}"
+        shell: bash
+        run: |
+          for attempt in 1 2; do
+            if pnpm --filter @deepseek-ai/dsh-desktop run package:mac:x64:unsigned -- --build-version "${{ needs.prepare-meta.outputs.version }}"; then
+              exit 0
+            fi
+            if [[ "$attempt" -eq 2 ]]; then
+              exit 1
+            fi
+            for vol in /Volumes/DeepSeek* /Volumes/SuperDSH*; do
+              if [[ -d "$vol" ]]; then
+                hdiutil detach "$vol" -force || true
+              fi
+            done
+            sleep 5
+          done
       - name: Stage macOS x64 installers
         shell: bash
         run: |
