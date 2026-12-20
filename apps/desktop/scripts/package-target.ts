@@ -604,7 +604,8 @@ export async function packageTarget(
     ], buildEnv, REPOSITORY_ROOT)
     // Windows has no system native variant; every other target packs its own for the runtime closure.
     if (target.platform !== 'win32') {
-      await executePreparation(['--dir', 'native/system', 'run', 'build:native'], buildEnv, REPOSITORY_ROOT)
+      const nativeArgs = target.platform === 'darwin' && target.arch !== process.arch ? ['--arch', target.arch] : []
+      await executePreparation(['--dir', 'native/system', 'run', 'build:native', ...nativeArgs], buildEnv, REPOSITORY_ROOT)
       await executePreparation(['--dir', `native/system/packages/${target.platform === 'darwin' ? 'darwin' : 'linux'}-${target.arch}`, 'pack',
         '--pack-destination', buildPaths.packedLandlock], buildEnv, REPOSITORY_ROOT)
     }
