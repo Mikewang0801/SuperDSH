@@ -561,6 +561,7 @@ export async function packageTarget(
       'superdsh-presets',
       'superdsh-usage',
       'superdsh-voice',
+      'superdsh-workflow',
     ]) {
       await executePreparation([
         '--filter',

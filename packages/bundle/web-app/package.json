@@ -215,6 +215,7 @@
     "superdsh-presets": "workspace:*",
     "superdsh-usage": "workspace:*",
     "superdsh-voice": "workspace:*",
+    "superdsh-workflow": "workspace:*",
     "open": "^11.0.2",
     "@deepseek-ai/dsh-api-memory-controller": "workspace:*",
     "@deepseek-ai/dsh-api-mode-dossiers": "workspace:*",
