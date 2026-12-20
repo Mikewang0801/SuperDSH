@@ -1,5 +1,7 @@
 # DSHU 下一版缺口清单
 
+12 月 15 日更新。已选用 `0.3.0-rc.2` 并按项引入，见[核查清单](../../kernel/0.3.0-rc.2/review.md)。以下保留选版前的评估。
+
 核对日期为 2026-12-14。正式版为 [v2026.12.12.2](https://github.com/Water-Run/deepseek-harness-uncensored/releases/tag/v2026.12.12.2)，开发树的 `product.json` 仍记录 `2026.12.12.0`。原定范围见[12 月 13 日计划](2026-12-13-next-release-plan.md)，逐项进度见[开发与发布台账](2026-12-13-next-release-todo.md)。
 
 ## 已在 main 实现
@@ -15,7 +17,7 @@
 | 建议 | 范围 | 还缺什么 | 验收依据 |
 | --- | --- | --- | --- |
 | 1 · 优先 | 内核候选版本 | 原定 `0.3.0-rc.1`。建议用 [rc.2](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2) 做一次适配评估，保留当前 `0.2.3-alpha.4` 作为比较基线。 | 先核对旧配置启动、`/side` 归属、四模式、已有会话和两套 SDK。再核对代理、保护、余额、记忆、Seep、REA 和 Kuna。 |
-| 2 · 与内核一起评估 | [dsh-purge Community v1.7.33](https://github.com/kingcharleslzy-ai/dsh-purge/releases/tag/v1.7.33) | 当前为 `v1.7.26`。核对上游归档、许可证、兼容范围和用户可见的变化。 | 确定采用范围后同步锁文件、版本标识、夹具和快照。 |
+| 2 · 已完成（2026-12-15） | [dsh-purge Community v1.7.33](https://github.com/kingcharleslzy-ai/dsh-purge/releases/tag/v1.7.33) | 已从 `v1.7.26` 升级；提示词正文未变，仅更新版本 pin、锁文件、来源注释、README 与夹具；其余上游改动属插件外壳，未引入。见[差异审计](2026-12-15-purge-v1.7.33.md)。 | 锁文件检查、包与夹具测试、模式与产品行校验通过。 |
 | 3 · 建议本版验证 | 已有 SSH 和数据库规则 | 目前已验证导入与本机模拟。补真实服务上的重连、改址、未绑定资源及规则变更验收。 | 记录各协议的放行、拒绝和审计结果。新连接与远端路径仍需显式绑定。 |
 | 4 · 按需选做 | 浏览器工具独立代理 | Playwright MCP、Chrome DevTools MCP 和 Stagehand 的浏览器启动模式尚不能使用各会话的监听器。 | 保持当前明确拒绝的行为，直到能验证分流、切换、清理及断线时不会改走直连。 |
 | 5 · 建议另排 | 目标保护扩展 | 是否加入新连接自动关联、远端路径映射和数据库实例身份验证，需要分别确定范围。 | 同地址换实例、连接信息变化和失效映射都有明确处理规则。 |

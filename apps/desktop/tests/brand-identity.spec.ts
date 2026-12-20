@@ -9,7 +9,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { resolveDesktopLocale } from '../src/locale.ts'
-import { STORY_COLUMNS, STORY_FRAMES, TILE_FRAME } from '../scripts/render-installer-animation.ts'
+import { FRAME_HEIGHT, FRAME_WIDTH, STORY_COLUMNS, STORY_FRAMES } from '../scripts/render-installer-animation.ts'
 
 const desktop = join(import.meta.dirname, '..')
 const root = join(desktop, '..', '..')
@@ -22,6 +22,7 @@ const BRAND_ARTWORK: Readonly<Record<string, string>> = {
   'apps/desktop/resources/icon-windows.ico': 'e21c0bc8161e30f018640042dff315f1f3c957d95793c6fdfc170ad828b0af8b',
   'apps/desktop/resources/icon-macos.png': 'd8c417dbddd74024315b5a925df1f0b0e316bf6622c1cf335e08bff4cffb88bd',
   'apps/desktop/resources/tray-windows.ico': '5d36a793452a6a3e9609cd7aa95ccdd5ab6a6c91bceb509f7ab0642c9660f70a',
+  'apps/desktop/resources/tray-linux.png': 'd56dc1c6afd03b85ff03d2a0ce9799ecc81e565dc25db62652e554cb6f7fc579',
   'apps/desktop/installer/assets/brand.png': 'f5db3d180284040f645076fdcaa206adde78b0d7085a784bf96cbf5316503319',
   'apps/desktop/installer/assets/brand-dark.png': '98c35b41101ab6b2442a5dc96fbba6ebe46e077b3c090355e881fd01e49cd80f',
   'apps/desktop/installer/assets/brand-2x.png': '9c970f5672bfb8f6d7a6c5e7e87c3a0b6c31779c2d573098419b890b7bdd7125',
@@ -70,10 +71,11 @@ describe('brand artwork', () => {
   })
 
   it('ships the installer story strip at the generated grid', () => {
+    expect(STORY_FRAMES % 2).toBe(0)
     const rows = Math.ceil(STORY_FRAMES / STORY_COLUMNS)
     expect(pngSize('apps/desktop/installer/assets/tile-story.png')).toEqual({
-      width: STORY_COLUMNS * TILE_FRAME,
-      height: rows * TILE_FRAME,
+      width: STORY_COLUMNS * FRAME_WIDTH,
+      height: rows * FRAME_HEIGHT,
     })
   })
 

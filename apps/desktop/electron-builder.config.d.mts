@@ -19,9 +19,12 @@ export interface DesktopElectronBuilderConfig {
   readonly extraMetadata: { readonly name: 'deepseek-harness-uncensored'; readonly dshDesktopAppId: string; readonly dshDisplayVersion: string; readonly dshDesktopUpdateChannel: string; readonly shortVersionWindows?: string }
   readonly asarUnpack: readonly string[]
   readonly extraResources: readonly [
+    { readonly from: string, readonly to: 'LICENSE' },
+    { readonly from: string, readonly to: 'LICENSES' },
+    { readonly from: string, readonly to: 'THIRD_PARTY_NOTICES.md' },
     { readonly from: string, readonly to: 'runtime' },
     { readonly from: string, readonly to: 'icon.png' },
-    ...{ readonly from: string, readonly to: 'tray.ico' }[],
+    ...{ readonly from: string, readonly to: 'tray.ico' | 'tray.png' }[],
   ]
   readonly mac: {
     readonly extendInfo: {
@@ -55,13 +58,21 @@ export interface DesktopElectronBuilderConfig {
     readonly syncDesktopName: true
     readonly icon: string
     readonly category: 'Development'
-    readonly target: readonly ['deb', 'tar.gz']
+    readonly target: ReturnType<typeof import('./scripts/linux-package-settings.mjs').linuxPackageFormats>
   }
   readonly deb: {
     readonly depends: readonly string[]
+    readonly afterRemove: string
+    readonly fpm: readonly string[]
+  }
+  readonly rpm: {
+    readonly depends: readonly string[]
+    readonly afterRemove: string
+    readonly fpm: readonly string[]
   }
   readonly nsis: {
     readonly shortcutName: string
+    readonly menuCategory: string
     readonly uninstallDisplayName: string
     readonly include: string
     readonly oneClick: false

@@ -1,5 +1,5 @@
 // Deterministic user-visible progress scenarios; no wall-clock sleeps or file operations.
-#include "../installer/progress.h"
+#include "../installer/ink.h"
 #include "../installer/extract-progress.h"
 #include <cassert>
 #include <cstring>
@@ -53,6 +53,57 @@ int main() {
     assert(stalled.value == 48);
     assert(!stalled.succeeded);
 
+    const auto held = ink::At(stalled, 5000, 1000000, 31);
+    const auto later = ink::At(stalled, 145455, 1145455, 31);
+    assert(stalled.Frame(288) == 137 && held.shade == later.shade && held.stain == later.stain);
+    assert(held.drops[0].x != later.drops[0].x && held.pose != later.pose);
+    const auto before = ink::Flight(.38, -1, 0, 12, 10, false);
+    const auto hit = ink::Flight(.49, -1, 0, 12, 10, false);
+    const auto rebound = ink::Flight(.76, -1, 0, 12, 10, false);
+    assert(before.along > before.across && hit.along < hit.across);
+    assert(std::abs(before.along * before.across - hit.along * hit.across) < 1e-8);
+    assert(rebound.x < hit.x && ink::Flight(.76, -1, 0, 12, 10, true).along == 0);
+    InstallProgress start(0);
+    double lastStain = 1.;
+    for (std::uint64_t ms = 0; ms <= ink::revealMs; ms += 10) {
+        const auto reveal = ink::At(start, ms, ms, 47);
+        assert(reveal.pose == 0 && reveal.drops[0].along == 0 && reveal.shade == 0.);
+        assert(reveal.stain <= lastStain && (ms != 0 || reveal.stain == 1.));
+        lastStain = reveal.stain;
+        if (ms == ink::revealMs / 2) assert(std::abs(lastStain - .5) < 1e-6);
+    }
+    assert(lastStain == 0. && start.value == 0);
+    const auto dry = ink::At(start, 1700, 1700, 47);
+    assert(dry.drops[0].along > 0 && dry.drops[1].along == 0 && dry.stain == 0);
+    assert(dry.drops[0].y != ink::At(start, 1700, 1700, 61).drops[0].y);
+    for (int level : {0, 14, 58, 96, 99}) {
+        InstallProgress failed(0);
+        failed.value = failed.from = failed.target = level;
+        const auto active = ink::At(failed, 102000, 102000, 47);
+        assert(active.stain < 1. && active.shade < .5 && failed.Frame(288) < 287);
+        if (level >= 96) assert(active.drops[ink::kAttackLanes - 1].along > 0 || active.drops[7].along > 0);
+        failed.Fail(102000);
+        failed.Advance(4, 1., 102400);
+        const auto escaping = ink::At(failed, 102400, 102400, 47);
+        assert(escaping.drops.back().along > 0 && escaping.stain <= active.stain);
+        failed.Fail(102520);
+        failed.Complete(102600);
+        const auto safe = ink::At(failed, 103000, 103000, 47);
+        assert(!failed.succeeded && failed.value == level);
+        assert(safe.stain == 0. && safe.shade == 0. && safe.pose == 0. && safe.drops[0].along == 0.);
+    }
+
+    // Every gesture reaches the neutral pose before the success page replaces the progress window.
+    for (std::uint64_t at = 0; at < 8800; at += 67) {
+        InstallProgress closing(0);
+        closing.value = closing.from = closing.target = 91;
+        const auto prior = ink::At(closing, at, at, 42);
+        closing.Complete(at);
+        assert(prior.pose == ink::At(closing, at, at, 42).pose);
+        const auto tail = ink::At(closing, at + 584, at + 584, 42);
+        assert(tail.pose % 36 == 0 && std::abs(tail.reaction) < .1);
+    }
+
     // Replay the recording's short cleanup and also a worker finishing between UI ticks.
     for (std::uint64_t cleanup : {0ULL, 2200ULL}) {
         InstallProgress progress(0);
@@ -71,6 +122,10 @@ int main() {
         }
         progress.Tick(done + 600);
         assert(progress.value == 100);
+        progress.Fail(done + 610);
+        const auto finalPose = ink::At(progress, done + 620, done + 620, 39);
+        assert(progress.Frame(288) == 287 && finalPose.shade == 1. && finalPose.stain == 1.);
+        assert(finalPose.pose == 0 && finalPose.drops[0].along == 0);
         progress.Complete(done + 1000);
         assert(progress.value == 100);
     }

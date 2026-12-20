@@ -168,6 +168,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'account/startSignIn': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/watch': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/watchExpiry': 'owner-only', // owner account and sign-in; the served page never reads it
+  'userQuestions/watchTimeout': 'owner-only', // only owners receive blocking questions
+  'userQuestions/holdTimeout': 'owner-only', // owner permanently holds a pending question or approval timeout
   'job/follow': 'owner-only', // owner background jobs'
   'job/kill': 'owner-only', // owner background jobs
   'job/list': 'owner-only', // owner background jobs'
@@ -191,6 +193,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'terminal/close': 'owner-only', // owner terminals
   'terminal/create': 'owner-only', // owner terminals
   'terminal/environment': 'owner-only', // owner terminals
+  'terminal/handBack': 'owner-only', // owner terminals
   'terminal/list': 'owner-only', // owner terminals
   'terminal/rename': 'owner-only', // owner terminals
   'terminal/retain': 'owner-only', // owner terminals
@@ -252,6 +255,11 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'claudeCodeMods/watchBand': 'owner-only', // owner Claude Code mods UI
   'cotTranslation/limits': 'owner-only', // owner chain-of-thought translation UI
   'cotTranslation/translate': 'owner-only', // owner chain-of-thought translation UI
+  'appCast/dismiss': 'owner-only',
+  'appCast/events': 'owner-only',
+  'appCast/retry': 'owner-only',
+  'cuaAccess/previewAvailable': 'owner-only',
+  'cuaAccess/animationsAvailable': 'owner-only', // owner computer-use permissions
   'cuaAccess/applicationIcons': 'owner-only', // owner computer-use permissions
   'cuaAccess/applications': 'owner-only', // owner computer-use permissions
   'cuaAccess/enablePersistentPtc': 'owner-only', // owner computer-use permissions
@@ -260,6 +268,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'cuaAccess/requestPermission': 'owner-only', // owner computer-use permissions
   'cuaAccess/retryApproval': 'owner-only', // owner computer-use permissions
   'cuaAccess/revoke': 'owner-only', // owner computer-use permissions
+  'cuaAccess/sessionAppIcon': 'owner-only', // owner computer-use permissions
+  'cuaAccess/sessionApps': 'owner-only', // owner computer-use permissions
   'cuaAccess/setSystemInputBlocked': 'owner-only', // owner computer-use permissions
   'cuaAccess/systemInputConfiguration': 'owner-only', // owner computer-use permissions
   'cuaAccess/systemStatus': 'owner-only', // owner computer-use permissions

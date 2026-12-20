@@ -3,7 +3,7 @@ import { displayProductVersion } from '@deepseek-ai/dsh-product-version'
 import { assertSeparateDshHome, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { installFileActions } from './file-actions.ts'
 import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
-import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
+import { WINDOWS_TITLEBAR_HEIGHT, usesCustomCaption } from './windows-layout.ts'
 import { access, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -24,7 +24,7 @@ import {
   type MenuItemConstructorOptions,
   type WebContents,
 } from 'electron'
-import { resolveDesktopPaths } from './paths.ts'
+import { readWelcomeInstallation, resolveDesktopPaths } from './paths.ts'
 import { DesktopProjectManager } from './project-manager.ts'
 import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
 import { DesktopPlatformView, PLATFORM_IPC, platformBounds } from './platform-view.ts'
@@ -246,9 +246,9 @@ function developmentHostInspectPort(enabled: boolean): number | undefined {
 /**
  * Opaque chrome fallback matching the built-in sidebar palette (the resolved
  * `--dsw-static-neutral-bluish-900` / `-50` tokens). An approximation for
- * custom themes: Windows captions use the renderer's measured palette over
- * windowsAppearance IPC. The Windows workspace base stays opaque and follows
- * the effective light/dark theme; macOS uses it only while minimized or hidden.
+ * custom themes: Windows and Linux captions use the renderer's measured palette
+ * over windowsAppearance IPC. The custom-caption workspace base stays opaque and
+ * follows the effective light/dark theme; macOS uses it only while minimized or hidden.
  * @returns the sidebar fill hex for the effective application color scheme.
  */
 function chromeFallbackFill(): string {
@@ -270,6 +270,8 @@ function platformLoginUrl(authorizeUrl: string): string {
 }
 
 function createWindow(preload: string, show = false, primary = false): BrowserWindow {
+  const installation = primary && app.isPackaged && process.platform === 'win32'
+    ? readWelcomeInstallation(process.resourcesPath) : undefined
   const window = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -280,7 +282,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
       icon: app.isPackaged ? join(process.resourcesPath, 'icon.png')
         : join(app.getAppPath(), 'resources', process.platform === 'win32' ? 'icon-windows.png' : 'icon.png'),
     } : {},
-    ...(process.platform === 'win32' && primary ? {
+    ...(usesCustomCaption(process.platform) && primary ? {
       backgroundColor: chromeFallbackFill(),
       titleBarStyle: 'hidden' as const,
       titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT, color: chromeFallbackFill(),
@@ -304,6 +306,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
       sandbox: true,
       webSecurity: true,
       webviewTag: primary,
+      ...(installation ? { additionalArguments: ['--dshu-welcome-installation=' + installation] } : {}),
       devTools: true,
     },
   })
@@ -311,7 +314,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
     if (['http:', 'https:'].includes(new URL(url).protocol)) void shell.openExternal(url)
     return { action: 'deny' }
   })
-  if (process.platform === 'darwin' || process.platform === 'win32') {
+  if (process.platform === 'darwin' || usesCustomCaption(process.platform)) {
     // Fullscreen hides native window controls; overlays drop their caption clearance.
     const sendFullscreen = (): void => {
       if (!window.isDestroyed()) window.webContents.send(DESKTOP_IPC.windowFullscreen, window.isFullScreen())
@@ -322,7 +325,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
     // current state so a fullscreen reload does not fall back to windowed CSS.
     window.webContents.on('did-finish-load', sendFullscreen)
   }
-  if (process.platform === 'win32' && primary) {
+  if (usesCustomCaption(process.platform) && primary) {
     const updateBackground = (): void => {
       if (!window.isDestroyed()) window.setBackgroundColor(chromeFallbackFill())
     }
@@ -372,7 +375,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
       const messages = currentDesktopLocale().messages
       Menu.buildFromTemplate(items.map(item => ({
         ...item,
-        ...(process.platform === 'win32' && item.role !== undefined && item.role in messages
+        ...(usesCustomCaption(process.platform) && item.role !== undefined && item.role in messages
           ? { label: messages[item.role as keyof typeof messages] } : {}),
         accelerator: '',
       }))).popup({ window })
@@ -580,7 +583,7 @@ async function main(): Promise<void> {
   }
   const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
     () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US',
-    process.platform === 'win32' || process.platform === 'darwin' ? process.platform : null,
+    process.platform === 'win32' || process.platform === 'darwin' || process.platform === 'linux' ? process.platform : null,
     owner => isMandatory() || updateOverlays.input(owner).blocked)
   const aboutRouting = new DesktopAboutRouting({
     canPresent: () => enteredWorkspace && mainWindow !== undefined && !mainWindow.isDestroyed()
@@ -1251,7 +1254,7 @@ async function main(): Promise<void> {
     { type: 'separator' },
     ...hideCommands,
     { role: 'quit', ...(darwin ? { label: currentDesktopLocale().messages.quitApplication }
-      : process.platform === 'win32' ? { label: currentDesktopLocale().messages.exitApplication } : {}) },
+      : usesCustomCaption(process.platform) ? { label: currentDesktopLocale().messages.exitApplication } : {}) },
   ]
   const devToolsF12Shortcut: MenuItemConstructorOptions = { role: 'toggleDevTools', visible: false, accelerator: 'F12' }
   const windowsDevToolsShortcuts: MenuItemConstructorOptions[] = [
@@ -1259,7 +1262,7 @@ async function main(): Promise<void> {
     devToolsF12Shortcut,
   ]
   const refreshApplicationMenu = (): void => {
-    Menu.setApplicationMenu(Menu.buildFromTemplate(process.platform === 'win32'
+    Menu.setApplicationMenu(Menu.buildFromTemplate(usesCustomCaption(process.platform)
       ? windowsDevToolsShortcuts : [{
         label: darwin ? app.name : currentDesktopLocale().messages.application,
         submenu: [...applicationItems(), devToolsF12Shortcut],
@@ -1267,8 +1270,11 @@ async function main(): Promise<void> {
     tray?.relabel()
   }
   refreshApplicationMenu()
-  const trayIconPath = development ? join(app.getAppPath(), 'resources', 'tray-windows.ico') : join(process.resourcesPath, 'tray.ico')
-  if (process.platform === 'win32') {
+  const trayResourceDirectory = development ? join(app.getAppPath(), 'resources') : process.resourcesPath
+  const trayIconPath = process.platform === 'linux'
+    ? join(trayResourceDirectory, development ? 'tray-linux.png' : 'tray.png')
+    : join(trayResourceDirectory, development ? 'tray-windows.ico' : 'tray.ico')
+  if (usesCustomCaption(process.platform)) {
     // The tray is the way back to a hidden window; without it, relaunching the application still focuses it.
     try {
       tray = new DesktopTray({ iconPath: trayIconPath, locale: currentDesktopLocale,
@@ -1283,7 +1289,7 @@ async function main(): Promise<void> {
       })
     } catch (error) { console.warn('desktop tray: unavailable', error) }
   }
-  const backgroundNotice = process.platform === 'win32'
+  const backgroundNotice = usesCustomCaption(process.platform)
     ? new DesktopBackgroundNotice({ markerPath: join(app.getPath('userData'), 'background-close-confirmed'),
       locale: () => locale, show: ordinaryMessageBox, focus: () => { updateDialog.focus() } })
     : undefined
@@ -1300,7 +1306,7 @@ async function main(): Promise<void> {
     ...(process.platform === 'win32' ? { icon: nativeImage.createFromPath(trayIconPath) } : {}),
   })
 
-  if (process.platform === 'win32') {
+  if (usesCustomCaption(process.platform)) {
     ipcMain.handle(DESKTOP_IPC.windowsMenu, (event, name: unknown, x: unknown, y: unknown) => {
       assertDesktopSender(event, ['app'])
       if (mainWindow === undefined || event.sender !== mainWindow.webContents
@@ -1412,7 +1418,7 @@ async function main(): Promise<void> {
     const window = mainWindow ?? createMainWindow()
     await navigateMain(applicationUrl)
     if (isQuitting() || recovery.active || window.isDestroyed()) return
-    if (process.platform === 'win32') window.setBackgroundColor(chromeFallbackFill())
+    if (usesCustomCaption(process.platform)) window.setBackgroundColor(chromeFallbackFill())
     if (activate) window.show()
     else window.showInactive()
     enteredWorkspace = true

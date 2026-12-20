@@ -42,6 +42,8 @@
     "INSTALLER_VERSION_UNKNOWN": "Impossible de vérifier la version installée de SuperDSH. Désinstallez la version actuelle avant de réinstaller.",
     "INSTALLER_PRODUCT_TITLE": "SuperDSH",
     "INSTALLER_UNINSTALL_TITLE": "Désinstaller SuperDSH",
+    "INSTALLER_WELCOME": "Installer SuperDSH",
+    "INSTALLER_BUSY": "Installation de SuperDSH",
     "INSTALLER_IDENTITY": "Installation indépendante de SuperDSH compatible avec DeepSeek Harness officiel",
     "INSTALLER_REPOSITORY": "Dépôt GitHub",
     "INSTALLER_COMPLETE": "SuperDSH est installé",

@@ -85,9 +85,9 @@ it('packs local client artifacts without a release publication record', async ()
 function forkFixture() {
   const root = fixture()
   write(root, 'product.json', JSON.stringify({ version: '0.1.0', upstreamVersion: '1.2.3',
-    purge: { repository: 'https://github.com/kingcharleslzy-ai/dsh-purge', tag: 'v1.7.26', version: '1.7.26',
+    purge: { repository: 'https://github.com/kingcharleslzy-ai/dsh-purge', tag: 'v1.8.11', version: '1.8.11',
       commit: '0123456', commitTime: '2026-10-22T00:00:00.000Z',
-      artifact: { name: 'dsh-purge-community-1.7.26.tgz', sha256: 'a72948e4bec4a8428cc64112bbb82e25c7a6007be06f172d55153284ae9f017d' } } }))
+      artifact: { name: 'dsh-purge-community-1.8.11.tgz', sha256: '5a6720ec99dec6ceca09c6fa145689fbd94d3b2f0fde1f65d88d2a1b4d1d9b83' } } }))
   write(root, 'apps/desktop/package.json', JSON.stringify({ name: 'fixture-desktop', private: true, version: '0.1.0' }))
   write(root, 'apps/cli/package.json', JSON.stringify({ name: 'fixture-cli', private: true, version: '1.2.3', dshProductVersion: '0.1.0' }))
   const environment = resolveClientBuildEnvironment(repositoryClientBuildEnvironment(root, {

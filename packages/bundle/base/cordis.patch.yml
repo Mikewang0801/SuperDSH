@@ -125,7 +125,7 @@
     - id: deepseek-account
       name: '@deepseek-ai/dsh-deepseek-account'
       config:
-        desktopPlatform: !!js "ctx.get('profileContext')?.name === 'desktop' && ['darwin', 'win32'].includes(process.platform) ? process.platform : null"
+        desktopPlatform: !!js "ctx.get('profileContext')?.name === 'desktop' && ['darwin', 'win32', 'linux'].includes(process.platform) ? process.platform : null"
 
     - id: credentials
       name: '@deepseek-ai/dsh-credentials-local'
@@ -593,9 +593,10 @@
     - id: refusal-retry
       name: '@deepseek-ai/dsh-refusal-retry'
       config:
-        arms: [1, 2, 3]
-        maxPerTurn: 3
-        maxPerSession: 6
+        arms: [1, 2, 3, 4]
+        maxPerTurn: 4
+        maxPerSession: 8
+        rescueFinalArmEffort: off
 
 
     - id: system-prompt

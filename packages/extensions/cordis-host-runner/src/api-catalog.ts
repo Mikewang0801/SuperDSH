@@ -512,6 +512,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'appCastOverlays',
+    summary: 'Hosts independent overlay sources in registration order.',
+    description: 'Hosts independent overlay sources in registration order.',
+    methods: [
+      {
+        signature: 'register(source: AppCastOverlaySource): () => void',
+        description: 'Subscribe a source to current and future preview targets. Each key has one owner.',
+        parameters: [{ name: 'source', description: 'Provider of display data for a keyed Client overlay.' }],
+        returns: 'Disposer withdrawing only this source and its subscriptions.',
+      },
+    ],
+  },
+  {
     key: 'approval',
     summary: 'Approval service that applies session policy before answerers and logs every ask/outcome pair to the requesting session.',
     description: 'Approval service that applies session policy before answerers and logs every ask/outcome pair to the requesting session. It exposes deterministic policy changes to the model through the runtime-context snapshot and switch notices.',
@@ -1187,6 +1200,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Completion after profile persistence and provider reconciliation.',
       },
       {
+        signature: '@Remote previewAvailable(): boolean',
+        description: 'Read whether a loaded plugin displays window previews.',
+        parameters: [],
+        returns: 'False hides the preference.',
+      },
+      {
+        signature: '@Remote animationsAvailable(): boolean',
+        description: 'Read whether a loaded plugin displays operation animations.',
+        parameters: [],
+        returns: 'False hides the preference.',
+      },
+      {
         signature: '@Remote ptcConfiguration(): { persistent: boolean; writable: boolean }',
         description: 'Read PTC execution state separately from native permission checks.',
         parameters: [],
@@ -1230,15 +1255,40 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote revoke(id: CuaApplicationId): Promise<void>',
-        description: 'Remove saved and session access and join affected operations.',
+        description: 'Remove saved always-allow consent so future sessions ask again without interrupting active sessions.',
         parameters: [{ name: 'id', description: 'Application identity displayed on the permission page.' }],
-        returns: 'Completion after persistence and cancellation; dispatched input cannot be undone.',
+        returns: 'Completion after the saved decision is removed.',
+      },
+      {
+        signature: '@Remote async sessionAppIcon(sessionId: SessionId, id: CuaApplicationId): Promise<string | null>',
+        description: 'Load the icon of an application in this Session\'s panel. Without a live row, use the Session\'s saved decision.',
+        parameters: [{ name: 'sessionId', description: 'Session whose application icon to read.' }, { name: 'id', description: 'Application whose icon to load.' }],
+        returns: 'Native PNG data URL, or null when the application has no target or the target has no icon.',
+      },
+      {
+        signature: '@Remote({ mode: \'stream\' }) async *sessionApps(sessionId: SessionId, signal: AbortSignal): AsyncIterable<readonly CuaSessionApp[]>',
+        description: 'Stream the applications a live Session operated on through Computer Use window or `launchApp` operations. Yields the current list immediately and a replacement whenever a qualifying operation, turn start/end, handle change, or Agent disposal changes it; entries are kept in memory only and do not persist across Agent disposal or Host restarts.',
+        parameters: [{ name: 'sessionId', description: 'Session whose live applications to watch.' }, { name: 'signal', description: 'Stream lifetime.' }],
+        returns: 'Complete live application list on each change.',
       },
       {
         signature: '@Remote async retryApproval(id: CuaApplicationId): Promise<void>',
-        description: 'Clear this application\'s refusals across sessions so each session may ask for access again.',
-        parameters: [{ name: 'id', description: 'Refused or revoked application displayed on the permission page.' }],
-        returns: 'Completion after clearing refusals; no permission is granted and no action is replayed.',
+        description: 'Remove saved always-deny decisions and legacy session refusals so future selections ask again without interrupting active sessions.',
+        parameters: [{ name: 'id', description: 'Refused application displayed on the permission page.' }],
+        returns: 'Completion after clearing saved denials; no permission is granted and no action is replayed.',
+      },
+    ],
+  },
+  {
+    key: 'cuaCompanionLauncher',
+    summary: 'Starts the bundled capture companion as a child of the application holding the Screen Recording grant.',
+    description: 'Starts the bundled capture companion as a child of the application holding the Screen Recording grant.',
+    methods: [
+      {
+        signature: 'startCompanion(kind: \'app-cast\', socket: string, signal: AbortSignal): Promise<void>',
+        description: 'Start one companion under the platform helper and hold it for the signal lifetime.',
+        parameters: [{ name: 'kind', description: 'Bundled companion to start.' }, { name: 'socket', description: 'Listening Host socket for the companion\'s standard input and output.' }, { name: 'signal', description: 'Abandons startup or stops the running companion and releases the helper connection.' }],
+        returns: 'Completion after the child writes its startup handshake to the socket. A failed start rejects with the helper error.',
       },
     ],
   },
@@ -1497,6 +1547,129 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'request', description: 'file path in Host filesystem syntax.' }, { name: 'signal', description: 'caller lifetime, propagated to filesystem and desktop queries.' }],
         returns: 'OS application names, icons, and default selection; empty when desktop opening is unavailable.',
         throws: ['RemoteError when the path is invalid, the query is cancelled, or native discovery fails.'],
+      },
+    ],
+  },
+  {
+    key: 'deviceHub',
+    summary: 'Registers provider-attested devices and reports the presence of their authenticated streams.',
+    description: 'Registers provider-attested devices and reports the presence of their authenticated streams.',
+    methods: [
+      {
+        signature: 'readonly hostId: DeviceId',
+        description: 'UUID of this Host, stable through plugin reloads.',
+        parameters: [],
+      },
+      {
+        signature: 'registerLogoutProvider(issuer: string, provider: DeviceLogoutProvider): () => void',
+        description: 'Register the issuer responsible for revoking its own device credentials.',
+        parameters: [{ name: 'issuer', description: 'plugin name included in the logout result.' }, { name: 'provider', description: 'credential owner and its logout policy.' }],
+        returns: 'a disposer scoped to the registering plugin.',
+      },
+      {
+        signature: 'notifyDeviceCredentialsChanged(issuer: string, deviceId: DeviceId): void',
+        description: 'Report a newly associated credential synchronously when its issuer identifies the device. An active logout includes owners reported during discovery. A new owner reported during revocation or a credential reported after its issuer starts revoking leaves that issuer\'s outcome unconfirmed.',
+        parameters: [{ name: 'issuer', description: 'registered credential owner.' }, { name: 'deviceId', description: 'device now recognized by the issuer.' }],
+      },
+      {
+        signature: '@Remote async requestLogout(deviceId: DeviceId, signal: AbortSignal): Promise<DeviceLogoutResult>',
+        description: 'Ask participating issuers to revoke their credentials for another device, including when it is offline.',
+        parameters: [{ name: 'deviceId', description: 'target device known to a credential issuer.' }, { name: 'signal', description: 'caller cancellation before the request starts.' }],
+        returns: 'the outcome for each participating issuer, or the reason the request was refused.',
+      },
+      {
+        signature: 'registerRecognition(source: string, verify?: DeviceRecognitionVerifier): DeviceRecognitionRegistration',
+        description: 'Register the one Host policy that can recognize devices behind admitted logins.',
+        parameters: [{ name: 'source', description: 'stable identity namespace and client evidence collector name.' }, { name: 'verify', description: 'optional verifier for the calling Peer\'s evidence. Honor its abort signal and return a verified key or undefined.' }],
+        returns: 'a scoped handle for reporting identities verified by the Host and withdrawing the policy.',
+      },
+      {
+        signature: 'bindLogin(peer: PeerScope, login: DeviceLogin): void',
+        description: 'Bind a login to its provisional identity. Recognition can associate it with an existing device later. Repeated registration updates display details and preserves the provisional ID and login time.',
+        parameters: [{ name: 'peer', description: 'live Peer supplied by the authentication provider.' }, { name: 'login', description: 'admitted login with its provisional ID and any device previously recorded for the same credential.' }],
+      },
+      {
+        signature: 'pending(device: DeviceIdentity): () => void',
+        description: 'Register an applicant before approval. Binding its Peer supersedes this pending row.',
+        parameters: [{ name: 'device', description: 'public identity generated by the Host accepting the application.' }],
+        returns: 'a disposer, or a no-op if the device has an active row or the idle limit has been reached.',
+      },
+      {
+        signature: 'bind(peer: PeerScope, device: DeviceLoginIdentity): () => void',
+        description: 'Associate one verified credential with the Peer chosen by its admitting provider.',
+        parameters: [{ name: 'peer', description: 'live Peer that owns this credential\'s connections.' }, { name: 'device', description: 'verified device identity and original login time when known.' }],
+        returns: 'disposer ending presence and retaining the last known status within the directory limit.',
+      },
+      {
+        signature: 'observeLifecycle(listener: (event: DeviceLifecycleEvent) => void | Promise<void>): () => void',
+        description: 'Observe the current directory and subsequent device and Peer transitions in commit order.',
+        parameters: [{ name: 'listener', description: 'receives an initial snapshot followed by lifecycle events. A listener\'s failure is logged independently.' }],
+        returns: 'an idempotent disposer. Unloading the caller or Hub also ends delivery.',
+      },
+      {
+        signature: 'registerAttribute<K extends DeviceAttributeKey>( key: K, options: DeviceAttributeOptions<Extract<DeviceAttributeMap[K], JsonValue>> = {}, ): DeviceAttributeRegistration<K>',
+        description: 'Claim one directory attribute for this plugin. Disposing the registration removes its values from all devices.',
+        parameters: [{ name: 'key', description: 'field declared by the contributing plugin in DeviceAttributeMap.' }, { name: 'options', description: 'optional rule to resolve conflicting values when a recognized device absorbs a login.' }],
+        returns: 'the scoped writer for this field on existing device rows.',
+      },
+      {
+        signature: 'registerPresence(peer: PeerScope, source: string, open: (signal: AbortSignal) => AsyncIterable<string>): () => Promise<void>',
+        description: 'Publish the latest status of one provider-owned connection in its bound device\'s directory entry.',
+        parameters: [{ name: 'peer', description: 'authenticated Peer whose binding owns these observations.' }, { name: 'source', description: 'provider\'s source name. The Hub reserves dsh/admission and dsh/gateway.' }, { name: 'open', description: 'called once at registration. Its stream must end pending reads on abort. Completion or failure withdraws its entry.' }],
+        returns: 'a disposer that withdraws the entry immediately and waits for the stream to finish.',
+      },
+      {
+        signature: 'lookup(peer: PeerScope): DeviceInfo | undefined',
+        description: 'Read the public facts associated with the actual Peer instance.',
+        parameters: [{ name: 'peer', description: 'admitted Peer supplied by the Host.' }],
+        returns: 'its device and presence, or undefined after unbinding.',
+      },
+      {
+        signature: 'hasPresence(peer: PeerScope): boolean',
+        description: 'Check for an open browser presence stream on this Peer.',
+        parameters: [{ name: 'peer', description: 'admitted Peer supplied by the Host.' }],
+        returns: 'true while at least one tab reports presence on this binding.',
+      },
+      {
+        signature: 'get(id: DeviceId): DeviceInfo | undefined',
+        description: 'Read a current directory entry by ID, including pending and retained devices.',
+        parameters: [{ name: 'id', description: 'device ID in this Host\'s directory.' }],
+        returns: 'the current device and its presence, or undefined when the ID is absent.',
+      },
+      {
+        signature: 'observeDevice(id: DeviceId, listener: (event: DeviceObservation) => void | Promise<void>): () => void',
+        description: 'Observe the current directory row for one ID and changes to its public fields.',
+        parameters: [{ name: 'id', description: 'ID to follow, including while the row is absent.' }, { name: 'listener', description: 'receives a snapshot, followed by updates or removals. Callback failures are logged independently.' }],
+        returns: 'an idempotent disposer. Unloading the caller or Hub also ends delivery.',
+      },
+      {
+        signature: 'observeDirectory(listener: (event: DeviceDirectoryObservation) => void | Promise<void>): () => void',
+        description: 'Observe every current row and subsequent changes to individual rows in commit order.',
+        parameters: [{ name: 'listener', description: 'receives an initial directory snapshot, then each updated or removed row. Failures are logged independently.' }],
+        returns: 'an idempotent disposer. Unloading the caller or Hub also ends delivery.',
+      },
+      {
+        signature: '@Remote list(signal: AbortSignal): DeviceList',
+        description: 'Read all devices visible to the authenticated owner.',
+        parameters: [{ name: 'signal', description: 'current request cancellation.' }],
+        returns: 'the Host instance, current rows and polling interval.',
+      },
+      {
+        signature: '@Remote({ mode: \'stream\' }) async *presence(signal: AbortSignal): AsyncIterable<DevicePresence>',
+        description: 'Hold Gateway presence for the authenticated Peer. A policy accepting client evidence advertises its source.',
+        parameters: [{ name: 'signal', description: 'aborts when the stream closes.' }],
+        returns: 'the Host ID and recognition source after the provider binds this Peer, then updates when the policy changes.',
+      },
+      {
+        signature: '@Remote reportBrowserDetails(details: BrowserDetailsReport, signal: AbortSignal): void',
+        description: 'Add browser-collected display fields to the caller\'s active login.',
+        parameters: [{ name: 'details', description: 'the display fields available to the current page.' }, { name: 'signal', description: 'cancellation of the report before it changes the directory.' }],
+      },
+      {
+        signature: '@Remote async reportRecognition(source: string, evidence: JsonValue, signal: AbortSignal): Promise<void>',
+        description: 'Offer client-collected evidence to the active Host verifier for this authenticated Peer.',
+        parameters: [{ name: 'source', description: 'recognition source advertised by the directory.' }, { name: 'evidence', description: 'JSON the selected policy validates before recognizing the device.' }, { name: 'signal', description: 'cancellation of this report.' }],
+        returns: 'once the verifier has finished and any recognized identity has been applied.',
       },
     ],
   },
@@ -4775,7 +4948,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote({ mode: \'stream\' }) observeProjections(request: SessionProjectionsRequest, signal: AbortSignal): AsyncIterable<SessionProjectionFrame>',
         description: 'Subscribe to Session projection changes.',
         parameters: [{ name: 'request', description: 'target Session.' }, { name: 'signal', description: 'subscription cancellation.' }],
-        returns: 'readiness followed by one projection change frame per committed event.',
+        returns: 'readiness followed by one projection change frame per driven event.',
       },
       {
         signature: '@Remote state(request: SessionStateRequest, signal: AbortSignal): Promise<SessionState>',
@@ -4818,35 +4991,40 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'sessionData',
     summary: 'Service (`ctx.sessionData`) that creates and opens SessionData.',
-    description: 'Service (`ctx.sessionData`) that creates and opens SessionData.',
+    description: 'Service (`ctx.sessionData`) that creates and opens SessionData. Data binds the service instance that created it for its whole lifetime. Once this instance expires, because its plugin unloads or restarts, it creates and opens nothing more: `create` and a provider\'s `open` refuse with SESSION_DATA_SERVICE_UNAVAILABLE before any storage access, so a fork of data bound to an expired instance is refused and nothing is stored, as if the Session\'s persistence had failed. A replacement service never adopts existing data.',
     methods: [
+      {
+        signature: 'readonly identity: symbol = Symbol(\'sessionData\')',
+        description: 'Stable across Cordis proxies of this instance, distinct after a provider restart.',
+        parameters: [],
+      },
       {
         signature: 'create(header: SessionHeader, options?: SessionDataCreateOptions): Promise<SessionData>',
         description: 'Validate a new Session\'s header and seed and create its storage.',
         parameters: [{ name: 'header', description: 'complete new header supplied by the caller.' }, { name: 'options', description: 'seed, inherited cut, fork parent, and cancellation.' }],
         returns: 'writable data owned by the caller, not yet used to construct a Session.',
-        throws: ['when validation or storage creation fails; nothing is left open.'],
+        throws: ['`HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} once this service instance expired, before any storage access; when validation or storage creation fails, nothing is left open.'],
       },
       {
         signature: 'create(id: SessionId, meta?: SessionHeaderMeta, options?: SessionDataCreateOptions): Promise<SessionData>',
         description: 'Create new Session data from its identity and optional storage metadata; the service builds the current-format header internally.',
         parameters: [{ name: 'id', description: 'new Session identity.' }, { name: 'meta', description: 'caller-supplied storage metadata folded into the header.' }, { name: 'options', description: 'seed, inherited cut, fork parent, and cancellation.' }],
         returns: 'writable data owned by the caller, not yet used to construct a Session.',
-        throws: ['when validation or storage creation fails; nothing is left open.'],
+        throws: ['as the header overload.'],
       },
       {
         signature: 'abstract open(id: SessionId, options: SessionDataWriteOptions): Promise<SessionData>',
         description: 'Open a stored Session for writing, close an interrupted final turn, and store the closers.',
         parameters: [{ name: 'id', description: 'stored Session identity.' }, { name: 'options', description: 'access mode and cancellation.' }],
         returns: 'writable data owned by the caller.',
-        throws: ['`SessionPersistenceNotFoundError` from `@deepseek-ai/dsh-session-persistence` when no stored Session has `id` or no persistence backend is mounted; other storage and validation errors unchanged.'],
+        throws: ['`HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} once this service instance expired, before any storage access; `SessionPersistenceNotFoundError` from `@deepseek-ai/dsh-session-persistence` when no stored Session has `id` or no persistence backend is mounted; other storage and validation errors unchanged.'],
       },
       {
         signature: 'abstract open(id: SessionId, options: SessionDataReadOptions): Promise<ReadonlySessionData>',
         description: 'Open a stored Session for reading: read its complete log, release the read handle, and close an interrupted final turn in memory without storing the closers.',
         parameters: [{ name: 'id', description: 'stored Session identity.' }, { name: 'options', description: 'access mode and cancellation.' }],
         returns: 'a snapshot taken at open.',
-        throws: ['`SessionPersistenceNotFoundError` as for write opens; `HarnessError` with code {@link SESSION_DATA_CORRUPT} when the stored log fails Session validation; other storage errors unchanged.'],
+        throws: ['`SESSION_DATA_SERVICE_UNAVAILABLE` and `SessionPersistenceNotFoundError` as for write opens; `HarnessError` with code {@link SESSION_DATA_CORRUPT} when the stored log fails Session validation; other storage errors unchanged.'],
       },
     ],
   },
@@ -4952,22 +5130,16 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Completion after the cache table\'s queued writes and deletes settle.',
       },
       {
-        signature: 'cachedSnapshot( meta: SessionHeader, keys?: ProjectionKeySelection, ): ProjectionSnapshot | undefined',
-        description: 'The zero-I/O listing read: whole values viewed straight from the stored rows (version-matching keys only) of the record bound to the caller\'s lifecycle. The header is the only identity witness a listing holds, so this face matches the lifecycle identity (`formatVersion`, `createdAt`, `cwd`, `isSeeded`) and not the inherited cut: within one format generation the cut is fixed at fork time, so it distinguishes no lifecycle the other fields do not, and a viewed value never seeds a fold. The view is as stale as the last durable checkpoint but never wrong and never from an unrelated log. Its `asOfSeq` is the lowest watermark among the served rows: the stored record\'s own position, which the header cannot relate to the log the caller later opens. The Session list therefore labels the block as cached, and the client lets every value the connected Session produces supersede it whatever this number says.',
-        parameters: [{ name: 'meta', description: 'the listed session\'s header (identity witness; no log read).' }, { name: 'keys', description: 'optional projection keys required by the caller\'s audience.' }],
-        returns: 'the viewed block, or `undefined` when no usable row exists for this lifecycle at the current Session format.',
-      },
-      {
-        signature: 'cachedPredecessorTitle(meta: SessionHeader): ProjectionSnapshot | undefined',
-        description: 'Read only a predecessor checkpoint\'s title as a zero-I/O listing hint.\n\nThe authoritative Session header supplies the lifecycle identity. A cache checkpoint can lag that log but cannot lead it because writes flush the log first, so a matching predecessor title is a genuine (possibly stale) fact from this Session. The registry still requires the current title projection\'s row version and schema. No other predecessor projection is exposed: format normalization can change their current meaning, and the cachedSnapshot / hydration paths continue to reject them.',
-        parameters: [{ name: 'meta', description: 'authoritative listed Session header.' }],
-        returns: 'a title-only block at the stored title row\'s watermark, or `undefined` when the record is current, newer, unrelated, missing, or incompatible with the title unit.',
+        signature: 'cachedSnapshot( meta: SessionHeader, keys?: ProjectionKeySelection, options?: CachedSnapshotOptions, ): ProjectionSnapshot | undefined',
+        description: 'The zero-I/O listing read: whole values viewed straight from the stored rows (version-matching keys only) of the record bound to the caller\'s lifecycle. The header is the only identity witness a listing holds, so this face matches the lifecycle identity (`formatVersion`, `createdAt`, `cwd`, `isSeeded`) and not the inherited cut: within one format generation the cut is fixed at fork time, so it distinguishes no lifecycle the other fields do not, and a viewed value never seeds a fold. With `checkSchemaVersion: false` the record must instead predate the header\'s Session format: a cache checkpoint can lag the log but cannot lead it because writes flush the log first, so a lifecycle-matching predecessor row is a genuine, possibly stale, fact from this Session, and the registry still requires the current row version and schema of every served key. Format normalization can change the meaning of other predecessor keys, so a caller passes `keys` naming only those whose text is invariant across the adjacent format edges, such as `title`; omitting `keys` serves every matching row. The view is as stale as the last durable checkpoint but never wrong and never from an unrelated log. Its `asOfSeq` is the lowest watermark among the served rows: the stored record\'s own position, which the header cannot relate to the log the caller later opens. The Session list therefore labels the block as cached, and the client lets every value the connected Session produces supersede it whatever this number says.',
+        parameters: [{ name: 'meta', description: 'the listed session\'s header (identity witness; no log read).' }, { name: 'keys', description: 'optional projection keys required by the caller\'s audience.' }, { name: 'options', description: 'whether the record\'s Session format version must equal the header\'s.' }],
+        returns: 'the viewed block, or `undefined` when no usable row exists for this lifecycle at the accepted Session formats.',
       },
       {
         signature: 'hydratePrepared( session: Session | ReadonlySessionData, events: readonly SessionEvent[], ): ProjectionSnapshot',
-        description: 'Hydrate projection cells for an already-prepared Session or opened session data without another persistence read. The cache seeds matching rows; the supplied exact log advances every unit to the observation cut. No checkpoint is written because the logical observation may contain recovery events not yet durable.',
+        description: 'Hydrate projection cells for an already-prepared Session or opened session data without another persistence read. The cache seeds matching rows; the supplied exact log advances every unit to the observation cut. A row the registry cannot decode or fold through the log only sends its own key back to `init`; the other rows still seed. No checkpoint is written because the logical observation may contain recovery events not yet durable.',
         parameters: [{ name: 'session', description: 'exact unpublished Session or read-only session data retained by the observation.' }, { name: 'events', description: 'exact logical event prefix represented by the observation.' }],
-        returns: 'all projection values at the event cut.',
+        returns: 'all projection values at the event cut, with `meta`/`error` as the registry\'s `hydrate` reports them.',
       },
       {
         signature: 'async write(session: Session): Promise<void>',
@@ -4986,7 +5158,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'sessionProjections',
     summary: '`ctx.sessionProjections`: the projection unit table and its drive.',
-    description: '`ctx.sessionProjections`: the projection unit table and its drive. The service subscribes to `session/event` once; every committed event passes every registered unit\'s `apply` (eager drive). A changed state reference computes the next client view; the change feed is notified only when its raw result changes by `Object.is`. Cells build lazily — a unit registered after events flowed, or a session older than the registry, folds `init` over the in-memory log on first touch (event or read). Consumers declare `sessionProjections` as a required injection, await registration during activation, and retain its ready handle. Registrants sharing a key share one unit and are counted. The last release removes the unit from live drives, restores, and client snapshots, while checkpoints keep each Session\'s last cell of it until the key registers again and the new unit refolds the log; retained handles still fold new events on demand using the original unit.',
+    description: '`ctx.sessionProjections`: the projection unit table and its drive. The service subscribes to `session/event` once and runs two passes: `deriveState` folds every registered unit\'s state through the event, then `publishView` compares each client-visible unit\'s state with the reference it last compared and notifies the change feed only when its raw view changes by `Object.is`. Cells build lazily — a unit registered after events flowed, or a session older than the registry, folds `init` over the in-memory log on first touch (event or read). Consumers declare `sessionProjections` as a required injection, await registration during activation, and retain its ready handle. A transition that throws stops its unit for that Session at the event before the throw: the cell keeps the accepted prefix and folds nothing more, while other units keep driving; a stop met by the state pass is warned once. Reads report the stopped unit through the snapshot\'s `meta`/`error`, handle reads throw the value, and checkpoints keep its row at the stopped seq. Registrants sharing a key share one unit and are counted. The last release removes the unit from live drives, restores, and client snapshots, while checkpoints keep each Session\'s last cell of it until the key registers again and the new unit refolds the log; retained handles still fold new events on demand using the original unit.',
     methods: [
       {
         signature: 'register<K extends keyof SessionProjectionMap, S>( definition: Omit<ProjectionDefinition<K, S>, \'wire\'> & { wire: NonNullable<ProjectionDefinition<K, S>[\'wire\']> }, ): Promise<ProjectionHandle<S>>',
@@ -5003,25 +5175,25 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'onChanged(listener: ProjectionChangeListener): () => void',
         description: 'Subscribe to the change feed. The registration is an effect on the calling context\'s fiber.',
-        parameters: [{ name: 'listener', description: 'called once per client-visible unit whose raw view changed by `Object.is`, per committed event.' }],
+        parameters: [{ name: 'listener', description: 'called once per client-visible unit whose raw view changed by `Object.is` or that this pass compares for the first time, per driven event; `seq` is the driven event\'s seq, the watermark the value reflects through.' }],
         returns: 'the exact disposer that unsubscribes.',
       },
       {
         signature: 'onEventChanged(listener: ProjectionEventChangeListener): () => void',
-        description: 'Subscribe to the event-level change feed. The registration is an effect on the calling context\'s fiber. The listener runs synchronously inside the committed event\'s `session/event` handling, once after every unit has been driven and after every onChanged call for that event. If a unit or an onChanged listener throws during that drive, the listener still receives the changes made before the throw.',
-        parameters: [{ name: 'listener', description: 'called once per committed event that changed at least one client-visible unit\'s raw view by `Object.is`.' }],
+        description: 'Subscribe to the event-level change feed. The registration is an effect on the calling context\'s fiber. The listener runs synchronously inside the committed event\'s `session/event` handling, once after every unit has been driven and after every onChanged call for that event. If an onChanged listener throws during that drive, the listener still receives the changes made before the throw.',
+        parameters: [{ name: 'listener', description: 'called once per driven event that changed at least one client-visible unit\'s raw view by `Object.is`, or compared one for the first time; `seq` is that event\'s seq, the watermark the values reflect through.' }],
         returns: 'the exact disposer that unsubscribes.',
       },
       {
         signature: 'snapshot(session: Session, keys?: ProjectionKeySelection): ProjectionSnapshot',
         description: 'snapshotData for a Session\'s data.',
-        parameters: [{ name: 'session', description: 'the session whose projection values are read.' }, { name: 'keys', description: 'optional client-visible outputs; only these units are computed.' }],
+        parameters: [{ name: 'session', description: 'the session whose projection values are read.' }, { name: 'keys', description: 'optional key selection; only these units are computed.' }],
         returns: 'the snapshot; `values` is empty when no selected client-visible unit is registered.',
       },
       {
         signature: 'snapshotData( data: ReadonlySessionData, keys?: ProjectionKeySelection, ): ProjectionSnapshot',
-        description: 'One consistent cut over every registered client-visible unit for one session, read from the watermark cache (missing cells fold lazily over the in-memory log). Only the returned units are computed: other units, including Host-only units without `wire`, are neither folded nor advanced by this read. Fully synchronous — every value and `asOfSeq` reflect the same log position. Each value passes its unit\'s `viewSchema` before leaving.',
-        parameters: [{ name: 'data', description: 'the session data\'s view (`readonlyView()`); state is keyed by it.' }, { name: 'keys', description: 'optional client-visible outputs; only these units are computed.' }],
+        description: 'One consistent cut over the selected registered units for one session, read from the watermark cache (missing cells fold lazily over the in-memory log). Only the selected units are computed; a selection-free read folds every registered unit, reporting Host-only units in `meta` without a value. Fully synchronous — every value and `asOfSeq` reflect the same log position. Each value passes its unit\'s `viewSchema` before leaving. A unit whose transition threw does not fail the read: its value is the view of the prefix it accepted, its `meta.error` is `true`, and the first such client-visible unit\'s thrown value is the snapshot\'s `error`.',
+        parameters: [{ name: 'data', description: 'the session data\'s view (`readonlyView()`); state is keyed by it.' }, { name: 'keys', description: 'optional key selection; only these units are computed.' }],
         returns: 'the snapshot; `values` is empty when no selected client-visible unit is registered.',
       },
       {
@@ -5032,7 +5204,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'checkpoint(session: Session): ProjectionCheckpoint',
-        description: 'State-level checkpoint of every persisted unit for one session, read from the watermark cache (missing cells fold lazily over the in-memory log). This is the write side of the persisted projection cache: the returned rows are the `(key → {ver, seq, val})` part of the durable `(sessionId, key, ver, seq, val)` rows. Every `val` is a DETACHED structured clone — never the live cell reference: the watermark cache is this registry\'s authoritative mutable state, and a caller reaching the live reference could corrupt every subsequent snapshot and frame through it (plain JSON by the unit contract, so the clone is total). A released unit contributes the Session\'s last cell. The registry no longer advances that cell, while a retained handle read still advances it forward, so a writer running after a plugin unloads keeps that unit\'s latest state; a Session that has no cell of it gets no row. restore folds only live units, so its refreshed rows omit released units.',
+        description: 'State-level checkpoint of every persisted unit for one session, read from the watermark cache (missing cells fold lazily over the in-memory log). This is the write side of the persisted projection cache: the returned rows are the `(key → {ver, seq, val})` part of the durable `(sessionId, key, ver, seq, val)` rows. Every `val` is a DETACHED structured clone — never the live cell reference: the watermark cache is this registry\'s authoritative mutable state, and a caller reaching the live reference could corrupt every subsequent snapshot and frame through it (plain JSON by the unit contract, so the clone is total). A released unit contributes the Session\'s last cell. The registry no longer advances that cell, while a retained handle read still advances it forward, so a writer running after a plugin unloads keeps that unit\'s latest state; a Session that has no cell of it gets no row. restore folds only live units, so its refreshed rows omit released units. A unit whose transition threw keeps its row at the seq it stopped at: the accepted prefix is exact up to there, and a later fold seeded from it stops at the same event.',
         parameters: [{ name: 'session', description: 'the session whose unit states are checkpointed.' }],
         returns: 'one row per registered key, plus one per released key with a cell for this Session.',
       },
@@ -5050,15 +5222,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'restore( checkpoint: ProjectionCheckpoint, events: readonly SessionEvent[], baseSeq: SessionLogOffset, header: SessionHeader, inheritedEventCount: SessionLogOffset, ): { snapshot: ProjectionSnapshot; checkpoint: ProjectionCheckpoint }',
-        description: 'Cold read: fold every persisted unit over a stored log suffix, seeding each from its checkpoint row when usable — the one read recipe (cached state + forward tail replay + `view`) applied without a live `Session`. Call with the stored events at or past `restoreFloor(checkpoint)` (a `SessionHandle.read` slice) and that same floor as `baseSeq`; the floor\'s one-below anchor makes the supplied end honest, so a shrunk log is detected here. A row is usable iff its `ver` matches the live unit\'s `stateVersion`, it does not predate `baseSeq` (`seq >= baseSeq - 1`), and it does not claim events past the supplied end (`seq <= endSeq`); an unusable row is discarded and its key refolds from `init` — which is only sound over the full log, so a discarded row with `baseSeq > 0` throws (the caller re-reads from seq 0, e.g. after a crash-repair truncation shrank the log below a row\'s watermark).',
+        description: 'Cold read: fold every persisted unit over a stored log suffix, seeding each from its checkpoint row when usable — the one read recipe (cached state + forward tail replay + `view`) applied without a live `Session`. Call with the stored events at or past `restoreFloor(checkpoint)` (a `SessionHandle.read` slice) and that same floor as `baseSeq`; the floor\'s one-below anchor makes the supplied end honest, so a shrunk log is detected here. A row is usable iff its `ver` matches the live unit\'s `stateVersion`, it does not predate `baseSeq` (`seq >= baseSeq - 1`), and it does not claim events past the supplied end (`seq <= endSeq`); an unusable row is discarded and its key refolds from `init` — which is only sound over the full log, so a discarded row with `baseSeq > 0` throws (the caller re-reads from seq 0, e.g. after a crash-repair truncation shrank the log below a row\'s watermark). Over the full log a row the unit\'s `stateSchema` rejects or that its transition cannot fold through is discarded the same way, key by key. A transition that throws while folding from `init` stops that key at the prefix it accepted, as a live fold would: the snapshot reports it through `meta`/`error`, serves the accepted prefix, and the refreshed row sits at the stopped seq. A row whose folded result the `viewSchema` rejects is discarded the same way over the full log; a rejected view of the `init`-folded state, or any rejection over a suffix, still throws.',
         parameters: [{ name: 'checkpoint', description: 'persisted rows for one session (possibly stale or empty).' }, { name: 'events', description: 'the stored events with `seq >= baseSeq`, in seq order.' }, { name: 'baseSeq', description: 'the seq `events` starts at (its first event\'s seq when non-empty).' }, { name: 'header', description: 'immutable metadata for the Session being restored.' }, { name: 'inheritedEventCount', description: 'exact fork-inherited prefix length supplied to unit initialization.' }],
         returns: 'the snapshot cut at the supplied log end (`asOfSeq` is the last supplied event\'s seq, `baseSeq - 1` for an empty tail) plus the refreshed checkpoint rows at that cut, ready for a durable write-back. The rows cover live units only: a released unit has no cell for a log folded without a live `Session`, so a write-back of them omits it.',
       },
       {
         signature: 'hydrate( session: Session | ReadonlySessionData, checkpoint: ProjectionCheckpoint, events: readonly SessionEvent[], baseSeq: SessionLogOffset, ): ProjectionSnapshot',
-        description: 'Restore an exact cut and install its states on the supplied prepared Session. A later publication reuses these cells; ordinary live reads and event drive advance any constructor-owned suffix exactly once.',
+        description: 'Restore an exact cut as restore does and install its states on the supplied prepared Session, a unit restore stopped included, stopped at the same prefix. A later publication reuses these cells; ordinary live reads and event drive advance any constructor-owned suffix exactly once. A cell is served as it is when it represents the cut: a live cell at the cut\'s seq, or a stopped cell whose failing event lies inside the cut.',
         parameters: [{ name: 'session', description: 'exact prepared Session or read-only session data that owns the restored log prefix; states are keyed by its data\'s view.' }, { name: 'checkpoint', description: 'persisted rows for this Session lifecycle.' }, { name: 'events', description: 'exact events at the observation cut.' }, { name: 'baseSeq', description: 'first supplied event sequence.' }],
-        returns: 'all projection values at the supplied cut.',
+        returns: 'all projection values at the supplied cut, with `meta`/`error` as {@link restore} reports them.',
       },
     ],
   },
@@ -5507,14 +5679,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'sidechat',
-    summary: 'Register the `sideConversations` projection and record every side conversation on its source when its Agent is first created; a resumed, cleared, or compacted side conversation is already recorded.',
-    description: 'Register the `sideConversations` projection and record every side conversation on its source when its Agent is first created; a resumed, cleared, or compacted side conversation is already recorded. A resident source receives the record at once; a cold source is resumed through the Session Controller first, as the next prompt to it would. The record is appended after the creation returns, so the side conversation\'s own creation never waits on its source, and a source that already lists the side conversation is left alone. A source that cannot be resumed is logged and the side conversation stays unlisted. Pending records are drained before the plugin is released.',
+    summary: 'Register the `sideConversations` projection and `sidechat:policy` prompt section, and record each side conversation on its source upon its first post-fork turn, user message, logged command, compaction, or admitted user prompt so unused side tabs stay out of the source\'s Session panel until used.',
+    description: 'Register the `sideConversations` projection and `sidechat:policy` prompt section, and record each side conversation on its source upon its first post-fork turn, user message, logged command, compaction, or admitted user prompt so unused side tabs stay out of the source\'s Session panel until used. A resident source receives the record at once; a cold source is resumed through the Session Controller first, as the next prompt to it would. A source that already lists the side conversation is left alone, and a source that cannot be resumed is logged while the side conversation stays unlisted. Unload stops new `fork`, `archiveUnused`, and `session/event` admissions, drains in-flight forks and pending source records, and releases the projection last.',
     methods: [
       {
         signature: '@Remote(\'fork\') fork(request: SidechatForkRequest): Promise<SidechatForkValue>',
-        description: 'Fork a side conversation from the source\'s latest stored event, a running turn included, which requires a started turn. The child records the source as its `parentSession` with `origin: \'side\'`, joins the source\'s Workspace, and never runs the input its source had queued: the inherited queue is canceled before the child\'s setup. A subagent or a side conversation cannot be the source.',
-        parameters: [{ name: 'request', description: 'source Session.' }],
+        description: 'Fork a side conversation from the source\'s latest stored event, a running turn included, which requires a started turn. Concurrent forks of the same source run in arrival order so numbered initial titles never collide. The child records the source as its `parentSession` with `origin: \'side\'`, joins the source\'s Workspace, and never runs the input its source had queued: the inherited queue is canceled before the child\'s setup. A subagent or a side conversation cannot be the source.',
+        parameters: [{ name: 'request', description: 'source Session and optional localized title prefix.' }],
         returns: 'the new Session identity.',
+      },
+      {
+        signature: '@Remote(\'archiveUnused\') archiveUnused(request: SidechatArchiveUnusedRequest): Promise<SidechatArchiveUnusedValue>',
+        description: 'Silently archive a side conversation when its post-fork Host log contains no usage event.',
+        parameters: [{ name: 'request', description: 'side conversation Session identity.' }],
+        returns: 'whether the side conversation was archived.',
       },
     ],
   },
@@ -6357,7 +6535,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async openForAgent(agent: Agent, request: AgentTerminalRequest, signal: AbortSignal): Promise<AgentTerminal>',
-        description: 'Open a terminal for the Session\'s Agent under a caller-resolved sandbox policy; it appears in every window that watches the Session and passes to the person on the person\'s first typed input.',
+        description: 'Open a terminal for the Session\'s Agent under a caller-resolved sandbox policy; it appears in every window that watches the Session, passes to the person on the person\'s first typed input and returns to the Agent when the person hands it back.',
         parameters: [{ name: 'agent', description: 'Session owner whose Agent requests the terminal.' }, { name: 'request', description: 'title, directory, dimensions, sandbox policy and shell preference.' }, { name: 'signal', description: 'allocation cancellation; a committed terminal outlives it.' }],
         returns: 'the Agent\'s handle for the committed terminal.',
         throws: ['RemoteError `terminal/limit-reached` when the Session or Agent terminal limit is reached.', 'Error when the title is blank or longer than 120 characters.'],
@@ -6397,6 +6575,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote rename(agent: Agent, id: WebTerminalId, title: string): void',
         description: 'Rename a terminal without changing its shell.',
         parameters: [{ name: 'agent', description: 'Session owner supplied by the Gateway.' }, { name: 'id', description: 'terminal identity.' }, { name: 'title', description: 'nonempty display title, at most 120 characters.' }],
+      },
+      {
+        signature: '@Remote handBack(agent: Agent, id: WebTerminalId, confirmed: boolean): Promise<TerminalHandBackOutcome>',
+        description: 'Return input control of an Agent terminal to its Agent at the person\'s request.',
+        parameters: [{ name: 'agent', description: 'Session owner supplied by the Gateway.' }, { name: 'id', description: 'terminal identity.' }, { name: 'confirmed', description: 'the person accepted that a program other than the shell may receive the Agent\'s input.' }],
+        returns: '`returned` once the Agent controls input; `needs-confirmation` when the shell does not own the foreground, or the foreground cannot be observed, and `confirmed` is false; `unavailable` for a terminal the person opened, one its Agent released, or one that is not running.',
+        throws: ['RemoteError `terminal/unavailable` when the terminal is missing or closed.'],
       },
       {
         signature: '@Remote async close(agent: Agent, id: WebTerminalId): Promise<void>',
@@ -6875,7 +7060,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'One Host-computed remaining duration, or no frames once the wait ended.',
       },
       {
-        signature: 'async askTimed( request: AskUserQuestionRequest & { agent: Agent }, callId: ToolCallId, timeoutMs: number, ): Promise<TimedUserQuestionResult>',
+        signature: '@Remote({ mode: \'stream\' }) async *watchTimeout(agent: Agent, id: QuestionTimeoutId, signal: AbortSignal): AsyncIterable<QuestionTimeoutEvent>',
+        description: 'Observe a blocking timeout without suspending it.',
+        parameters: [{ name: 'agent', description: 'Live root agent owning the request.' }, { name: 'id', description: 'Timeout handle from the forwarded question.' }, { name: 'signal', description: 'Client stream cancellation.' }],
+        returns: 'Remaining duration and any subsequent hold, or no frames for an inactive request.',
+      },
+      {
+        signature: '@Remote holdTimeout(agent: Agent, id: QuestionTimeoutId): boolean',
+        description: 'Permanently disable a blocking timeout while keeping the question answerable.',
+        parameters: [{ name: 'agent', description: 'Live root agent owning the request.' }, { name: 'id', description: 'Timeout handle from the forwarded question.' }],
+        returns: 'Whether the deadline belongs to this agent and the question is still open.',
+      },
+      {
+        signature: 'async askTimed( request: Omit<AskUserQuestionRequest, \'wait\' | \'timeoutMs\'> & { agent: Agent; timeoutMs?: never }, callId: ToolCallId, timeoutMs: number, ): Promise<TimedUserQuestionResult>',
         description: 'Foreground wait whose first settlement the Client decides: the Client rejects with `ASK_TIMED_OUT` when its countdown ends, and this method maps that code to the pending result.',
         parameters: [{ name: 'request', description: 'Questions, live owner agent, and abort signal.' }, { name: 'callId', description: 'Tool call identity the Client card is keyed by.' }, { name: 'timeoutMs', description: 'Positive foreground wait in milliseconds.' }],
         returns: 'The answer when it arrives inside the window, otherwise a pending result, also when no connected Client claimed the request by the deadline.',
@@ -6884,9 +7081,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'async ask(request: AskUserQuestionRequest): Promise<AskUserQuestionAnswer>',
         description: 'Ask the scoped answerer waterfall and wait for the user\'s answer.\n\nWhen a caller supplies an agent, human interaction is valid only for the exact live instance of an ordinary Session. Explicit subagent origin rejects delegated callers; historical ordinary forks may retain parent metadata and still ask normally.',
-        parameters: [{ name: 'request', description: 'Questions, owner agent, and abort signal.' }],
+        parameters: [{ name: 'request', description: 'Questions, owner agent, abort signal, and optional blocking timeout in milliseconds.' }],
         returns: 'The answer chosen or typed by the human.',
-        throws: ['{UserQuestionError} code `ASK_ABORTED` when the supplied signal is already or becomes aborted, `CALLER_NOT_LIVE` when a supplied agent is not the registry\'s exact live instance, `DELEGATED_CALLER` when that live agent has subagent origin, or `PROVIDER_ERROR`, keeping the original message, when an answerer fails with a value that is not a `HarnessError`; a coded `HarnessError` from an answerer keeps its `name` and `code`.'],
+        throws: ['{UserQuestionError} code `ASK_ABORTED` when the supplied signal is already or becomes aborted, `ASK_TIMED_OUT` when an unheld deadline expires, `BAD_TIMEOUT` for an invalid platform timer duration, `CALLER_NOT_LIVE` when a supplied agent is not the registry\'s exact live instance, `DELEGATED_CALLER` when that live agent has subagent origin, or `PROVIDER_ERROR`, keeping the original message, when an answerer fails with a value that is not a `HarnessError`; a coded `HarnessError` from an answerer keeps its `name` and `code`.'],
       },
     ],
   },
@@ -7667,6 +7864,22 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'Committed change to a provider-managed credential source: a `set`, an `unset`, or an external edit observed in storage.',
     description: 'Committed change to a provider-managed credential source: a `set`, an `unset`, or an external edit observed in storage. Ambient process-environment changes are not observable and never emit. Listener failures are contained and logged — a sync throw and an async rejection alike — without changing the committed operation\'s outcome.',
     parameters: [{ name: 'ref', description: 'the reference whose stored value changed.' }],
+  },
+  {
+    name: 'cua/operation-prepare',
+    mode: 'parallel',
+    signature: '\'cua/operation-prepare\'(event: CuaOperationPrepareEvent): Promise<void> | void',
+    summary: 'The native helper has made every check that refuses a submitted operation before it acts, and is about to act; the operation can still fail afterwards.',
+    description: 'The native helper has made every check that refuses a submitted operation before it acts, and is about to act; the operation can still fail afterwards. Emitted once for each native request that was submitted while this event had a listener, and never for a request that the helper refused. Only an operation with pointer input waits: the helper acts on it after every listener settles, or after its own bound on the wait. Every other operation, including a key or mouse-button release, acts without waiting for the listeners. A listener of `typeText` and `paste` receives the submitted text, which can contain secrets. A listener\'s rejection is logged and does not prevent the operation.',
+    parameters: [{ name: 'event', description: 'Session, operation, the window it names, and its pointer, key or text input.' }],
+  },
+  {
+    name: 'cua/operation-submit',
+    mode: 'emit',
+    signature: '\'cua/operation-submit\'(event: CuaOperationSubmitEvent): void',
+    summary: 'An Agent\'s CUA operation is submitted to the native client, inside or outside a turn; the native helper then validates it and resolves its target.',
+    description: 'An Agent\'s CUA operation is submitted to the native client, inside or outside a turn; the native helper then validates it and resolves its target. Emitted once for each native request, after application consent admits an operation that names an application handle.',
+    parameters: [{ name: 'event', description: 'Session, operation, target, input route and request completion.' }],
   },
   {
     name: 'deepseek-account/model-sign-in-required',
@@ -8566,7 +8779,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AgentTerminal',
-    declaration: 'export interface AgentTerminal {\n    readonly id: WebTerminalId;\n    readonly pid: number;\n    readonly info: WebTerminalInfo;\n    readonly revision: number;\n    changed(after: number, signal: AbortSignal): Promise<number>;\n    write(data: string): Promise<void>;\n    drain(): Promise<void>;\n    read(request: TerminalScreenRequest): TerminalScreenPage;\n    mark(): TerminalScreenMark;\n    inspectForeground(): Promise<SubprocessTerminalForeground | undefined>;\n    signal(signal: SubprocessTerminalSignal): Promise<number>;\n    close(): Promise<void>;\n}',
+    declaration: 'export interface AgentTerminal {\n    readonly id: WebTerminalId;\n    readonly pid: number;\n    readonly info: WebTerminalInfo;\n    readonly revision: number;\n    changed(after: number, signal: AbortSignal): Promise<number>;\n    write(data: string): Promise<void>;\n    drain(): Promise<void>;\n    read(request: TerminalScreenRequest): TerminalScreenPage;\n    mark(): TerminalScreenMark;\n    inspectForeground(): Promise<SubprocessTerminalForeground | undefined>;\n    signal(signal: SubprocessTerminalSignal): Promise<number>;\n    close(): Promise<void>;\n    release(): void;\n}',
   },
   {
     name: 'AgentTerminalRequest',
@@ -8617,6 +8830,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ApiSessionAgentResult = {\n    readonly agent: Agent;\n} | {\n    readonly error: ApiSessionAgentError;\n};',
   },
   {
+    name: 'AppCastOverlayData',
+    declaration: 'export interface AppCastOverlayData {\n    readonly data: Readonly<Record<string, string | number | boolean>>;\n    readonly rect?: {\n        readonly x: number;\n        readonly y: number;\n        readonly width: number;\n        readonly height: number;\n    };\n}',
+  },
+  {
+    name: 'AppCastOverlaySource',
+    declaration: 'export interface AppCastOverlaySource {\n    readonly key: string;\n    watch(target: AppCastTarget, changed: (overlay: AppCastOverlayData | undefined) => void): () => void;\n}',
+  },
+  {
+    name: 'AppCastTarget',
+    declaration: 'export interface AppCastTarget {\n    readonly sessionId: SessionId;\n    readonly windowId: string;\n    readonly documentId: string;\n}',
+  },
+  {
     name: 'ApprovalOutcome',
     declaration: 'export type ApprovalOutcome = \'allowed-once\' | \'rejected\' | \'cancelled\' | \'unavailable\';',
   },
@@ -8650,7 +8875,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AskUserQuestionIntent',
-    declaration: 'export type AskUserQuestionIntent = {\n    kind: \'plan-review\';\n    approve: string;\n    callId?: ToolCallId;\n} | {\n    kind: \'approval\';\n    approve: string;\n    reject: string;\n    always?: string;\n    subject?: {\n        name: string;\n        icon?: string;\n    };\n    display?: {\n        question: {\n            en: string;\n            [locale: string]: string;\n        };\n        detail?: {\n            en: string;\n            [locale: string]: string;\n        };\n        approve?: {\n            en: string;\n            [locale: string]: string;\n        };\n    };\n};',
+    declaration: 'export type AskUserQuestionIntent = {\n    kind: \'plan-review\';\n    approve: string;\n    callId?: ToolCallId;\n} | {\n    kind: \'approval\';\n    approve: string;\n    reject: string;\n    remember?: {\n        approve: string;\n        reject: string;\n    };\n    subject?: {\n        name: string;\n        icon?: string;\n    };\n    display?: {\n        question: {\n            en: string;\n            [locale: string]: string;\n        };\n        detail?: {\n            en: string;\n            [locale: string]: string;\n        };\n        approve?: {\n            en: string;\n            [locale: string]: string;\n        };\n    };\n};',
   },
   {
     name: 'AskUserQuestionItem',
@@ -8662,11 +8887,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AskUserQuestionRequest',
-    declaration: 'export interface AskUserQuestionRequest extends AskUserQuestionRequestEvent {\n}',
+    declaration: 'export type AskUserQuestionRequest = Omit<AskUserQuestionRequestEvent, \'wait\' | \'timeout\'> & ({\n    wait?: NonNullable<AskUserQuestionRequestEvent[\'wait\']>;\n    timeoutMs?: never;\n} | {\n    wait?: never;\n    timeoutMs: number;\n});',
   },
   {
     name: 'AskUserQuestionRequestEvent',
-    declaration: 'export interface AskUserQuestionRequestEvent {\n    questions: AskUserQuestionItem[];\n    agent?: Agent;\n    signal?: AbortSignal;\n    wait?: {\n        callId: ToolCallId;\n        timed?: boolean;\n    };\n}',
+    declaration: 'export type AskUserQuestionRequestEvent = {\n    questions: AskUserQuestionItem[];\n    agent?: Agent;\n    signal?: AbortSignal;\n} & ({\n    wait?: {\n        callId: ToolCallId;\n        timed?: boolean;\n    };\n    timeout?: never;\n} | {\n    wait?: never;\n    timeout: {\n        readonly id: QuestionTimeoutId;\n    };\n});',
   },
   {
     name: 'AssembleContext',
@@ -8861,6 +9086,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type BrandedNumber<B extends string> = number & {\n    readonly [BRAND]: B;\n};',
   },
   {
+    name: 'BrowserDetailsReport',
+    declaration: 'export interface BrowserDetailsReport {\n    readonly platform?: string;\n    readonly platformVersion?: string;\n    readonly model?: string;\n    readonly browser?: DeviceBrowserInfo;\n    readonly desktopModeIPad?: true;\n}',
+  },
+  {
+    name: 'BrowserDeviceKind',
+    declaration: 'export type BrowserDeviceKind = \'phone\' | \'desktop\' | \'browser\' | \'unknown\';',
+  },
+  {
     name: 'BrowserExecutionLease',
     declaration: 'export interface BrowserExecutionLease {\n    signal: AbortSignal;\n    check(): void;\n    release(): void;\n}',
   },
@@ -8883,6 +9116,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ButtonProps',
     declaration: 'export interface ButtonProps {\n    readonly label: string;\n    readonly hotkey?: string | undefined;\n    readonly disabled?: boolean | undefined;\n    readonly onPress?: (() => unknown) | undefined;\n}',
+  },
+  {
+    name: 'CachedSnapshotOptions',
+    declaration: 'export interface CachedSnapshotOptions {\n    readonly checkSchemaVersion?: boolean;\n}',
   },
   {
     name: 'CaseCollection',
@@ -9501,8 +9738,32 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CuaApplicationState {\n    allowedApps: readonly CuaApplicationGrant[];\n    blockedApps: readonly CuaApplicationGrant[];\n    persistentAvailable: boolean;\n}',
   },
   {
+    name: 'CuaOperation',
+    declaration: 'export type CuaOperation = z.output<typeof SystemInputRequest>;',
+  },
+  {
+    name: 'CuaOperationInput',
+    declaration: 'export type CuaOperationInput = {\n    readonly type: \'pointer\';\n} & NonNullable<NativePrepare[\'pointer\']> | {\n    readonly type: \'key\';\n    readonly key: string;\n    readonly modifiers: readonly string[];\n    readonly direction?: \'down\' | \'up\';\n} | {\n    readonly type: \'text\';\n    readonly text: string;\n};',
+  },
+  {
+    name: 'CuaOperationPrepareEvent',
+    declaration: 'export interface CuaOperationPrepareEvent {\n    readonly sessionId: Agent[\'id\'];\n    readonly method: CuaOperation[\'method\'];\n    readonly windowId?: string;\n    readonly input?: CuaOperationInput;\n}',
+  },
+  {
+    name: 'CuaOperationSubmitEvent',
+    declaration: 'export interface CuaOperationSubmitEvent {\n    readonly sessionId: Agent[\'id\'];\n    readonly method: CuaOperation[\'method\'];\n    readonly target?: {\n        readonly appId: CuaApplicationId;\n        readonly appName: string;\n        readonly windowId?: string;\n    };\n    readonly useSystemInput?: boolean;\n    readonly finished: Promise<{\n        readonly windowId?: string;\n    }>;\n}',
+  },
+  {
     name: 'CuaPermissionProcess',
     declaration: 'export interface CuaPermissionProcess {\n    pid: number;\n    path?: string | undefined;\n    name?: string | undefined;\n}',
+  },
+  {
+    name: 'CuaSessionApp',
+    declaration: 'export interface CuaSessionApp {\n    readonly appId: CuaApplicationGrant[\'id\'];\n    readonly appName: string;\n    readonly lastUsedAt: number;\n    readonly status: CuaSessionAppStatus;\n}',
+  },
+  {
+    name: 'CuaSessionAppStatus',
+    declaration: 'export type CuaSessionAppStatus = \'running\' | \'done\' | \'inactive\';',
   },
   {
     name: 'CuaSystemPermission',
@@ -9623,6 +9884,106 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'DeveloperMessage',
     declaration: 'export interface DeveloperMessage extends MessageBase {\n    readonly role: \'developer\';\n}',
+  },
+  {
+    name: 'DeviceAttributeKey',
+    declaration: 'export type DeviceAttributeKey = Extract<keyof DeviceAttributeMap, string>;',
+  },
+  {
+    name: 'DeviceAttributeMap',
+    declaration: 'export interface DeviceAttributeMap {\n}',
+  },
+  {
+    name: 'DeviceAttributeOptions',
+    declaration: 'export interface DeviceAttributeOptions<Value extends JsonValue> {\n    merge?(this: void, profileValue: Value, loginValue: Value): Value;\n}',
+  },
+  {
+    name: 'DeviceAttributeRegistration',
+    declaration: 'export interface DeviceAttributeRegistration<K extends DeviceAttributeKey> {\n    set(id: DeviceId, value: Extract<DeviceAttributeMap[K], JsonValue>): void;\n    delete(id: DeviceId): boolean;\n    dispose(): void;\n}',
+  },
+  {
+    name: 'DeviceBrowserInfo',
+    declaration: 'export interface DeviceBrowserInfo {\n    readonly name: string;\n    readonly version?: string;\n}',
+  },
+  {
+    name: 'DeviceDirectoryObservation',
+    declaration: 'export type DeviceDirectoryObservation = {\n    readonly type: \'snapshot\';\n    readonly devices: readonly DeviceInfo[];\n} | DeviceContentChange;',
+  },
+  {
+    name: 'DeviceId',
+    declaration: 'export type DeviceId = Branded<\'device-id\'>;',
+  },
+  {
+    name: 'DeviceIdentity',
+    declaration: 'export interface DeviceIdentity {\n    readonly id: DeviceId;\n    readonly kind: DeviceKind;\n    readonly model?: string;\n    readonly platform?: string;\n    readonly platformVersion?: string;\n    readonly browser?: DeviceBrowserInfo;\n    readonly secure: boolean;\n}',
+  },
+  {
+    name: 'DeviceInfo',
+    declaration: 'export interface DeviceInfo extends Omit<DeviceIdentity, \'kind\'> {\n    readonly kind: string;\n    readonly lastLoginAt?: number;\n    readonly states: readonly DevicePresenceState[];\n    readonly attributes?: Record<string, JsonValue>;\n}',
+  },
+  {
+    name: 'DeviceKind',
+    declaration: 'export type DeviceKind = Extract<keyof DeviceKindMap, string>;',
+  },
+  {
+    name: 'DeviceKindMap',
+    declaration: 'export interface DeviceKindMap extends Record<BrowserDeviceKind, true> {\n}',
+  },
+  {
+    name: 'DeviceLifecycleEvent',
+    declaration: 'export type DeviceLifecycleEvent = {\n    readonly type: \'snapshot\';\n    readonly devices: readonly DeviceInfo[];\n    readonly bindings: readonly DevicePeerBinding[];\n} | {\n    readonly type: \'added\';\n    readonly device: DeviceInfo;\n} | ({\n    readonly type: \'bound\';\n} & DevicePeerBinding) | ({\n    readonly type: \'unbound\';\n} & DevicePeerBinding) | ({\n    readonly type: \'identified\';\n    readonly previousId: DeviceId;\n} & DevicePeerBinding) | {\n    readonly type: \'removed\';\n    readonly deviceId: DeviceId;\n};',
+  },
+  {
+    name: 'DeviceList',
+    declaration: 'export interface DeviceList {\n    readonly hostId: DeviceId;\n    readonly currentDeviceId: DeviceId | null;\n    readonly devices: readonly DeviceInfo[];\n    readonly pollIntervalMs: number;\n}',
+  },
+  {
+    name: 'DeviceLogin',
+    declaration: 'export interface DeviceLogin extends DeviceLoginIdentity {\n    readonly lastKnownDeviceId?: DeviceId;\n}',
+  },
+  {
+    name: 'DeviceLoginIdentity',
+    declaration: 'export interface DeviceLoginIdentity extends DeviceIdentity {\n    readonly loginAt?: number;\n}',
+  },
+  {
+    name: 'DeviceLogoutIssuer',
+    declaration: 'export interface DeviceLogoutIssuer {\n    readonly issuer: string;\n    readonly state: DeviceRevokeResult[\'state\'] | \'unsupported\';\n    readonly details?: JsonValue;\n}',
+  },
+  {
+    name: 'DeviceLogoutProvider',
+    declaration: 'export interface DeviceLogoutProvider {\n    readonly mode: LogoutMode;\n    ownsDevice(deviceId: DeviceId): MaybePromise<boolean>;\n    revokeDevice(deviceId: DeviceId): MaybePromise<DeviceRevokeResult>;\n    onLogoutFailed(failure: LogoutFailure, cause?: unknown): MaybePromise<void>;\n}',
+  },
+  {
+    name: 'DeviceLogoutResult',
+    declaration: 'export type DeviceLogoutResult = {\n    readonly status: \'completed\' | \'failed\';\n    readonly deviceId: DeviceId;\n    readonly issuers: readonly DeviceLogoutIssuer[];\n} | {\n    readonly status: \'rejected\';\n    readonly reason: \'not-found\' | \'in-progress\' | \'no-known-issuer\' | \'unsupported\';\n};',
+  },
+  {
+    name: 'DeviceObservation',
+    declaration: 'export type DeviceObservation = {\n    readonly type: \'snapshot\';\n    readonly device: DeviceInfo | null;\n} | DeviceContentChange;',
+  },
+  {
+    name: 'DevicePresence',
+    declaration: 'export interface DevicePresence {\n    readonly hostId: DeviceId;\n    readonly recognition: string | null;\n}',
+  },
+  {
+    name: 'DevicePresenceId',
+    declaration: 'export type DevicePresenceId = Branded<\'device-presence-id\'>;',
+  },
+  {
+    name: 'DevicePresenceState',
+    declaration: 'export type DevicePresenceState = {\n    readonly source: \'dsh/admission\';\n    readonly status: \'pending\' | \'preparing\' | \'unknown\';\n} | {\n    readonly source: \'dsh/gateway\';\n    readonly status: \'live\' | \'disconnected\';\n} | {\n    readonly source: string;\n    readonly status: string;\n    readonly streamId: DevicePresenceId;\n};',
+  },
+  {
+    name: 'DeviceRecognitionRegistration',
+    declaration: 'export interface DeviceRecognitionRegistration {\n    identify(peer: PeerScope, key: string): void;\n    dispose(): void;\n}',
+  },
+  {
+    name: 'DeviceRecognitionVerifier',
+    declaration: 'export type DeviceRecognitionVerifier = (peer: PeerScope, evidence: JsonValue, signal: AbortSignal) => string | undefined | Promise<string | undefined>;',
+  },
+  {
+    name: 'DeviceRevokeResult',
+    declaration: 'export interface DeviceRevokeResult {\n    readonly state: \'revoked\' | \'partial\' | \'failed\';\n    readonly details?: JsonValue;\n}',
   },
   {
     name: 'DiffCallView',
@@ -11257,6 +11618,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type LogExporterOptions = Omit<OTLPExporterNodeConfigBase, \'selfObsMeterProvider\'> & {\n    url: string;\n};',
   },
   {
+    name: 'LogoutFailure',
+    declaration: 'export interface LogoutFailure {\n    readonly deviceId: DeviceId;\n    readonly issuer: string;\n    readonly code: \'DEVICE_HUB_OWNERSHIP_FAILED\' | \'DEVICE_HUB_REVOKE_FAILED\';\n}',
+  },
+  {
+    name: 'LogoutMode',
+    declaration: 'export type LogoutMode = \'none\' | \'revoke\';',
+  },
+  {
     name: 'LspHover',
     declaration: 'export interface LspHover {\n    readonly contents: string;\n    readonly range?: LspRange;\n}',
   },
@@ -11801,6 +12170,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface NativeFileConstraints {\n    revision: number;\n    entries: readonly NativeFileConstraint[];\n}',
   },
   {
+    name: 'NativePrepare',
+    declaration: 'export type NativePrepare = Pick<z.infer<typeof Prepare>, \'pointer\'>;',
+  },
+  {
     name: 'NewConversationDefaultMode',
     declaration: 'export type NewConversationDefaultMode = \'always-default\' | \'last-conversation\' | \'last-conversation-in-workspace\';',
   },
@@ -12038,7 +12411,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PiAiCompatProfile',
-    declaration: 'export interface PiAiCompatProfile {\n    supportsStore?: boolean;\n    supportsDeveloperRole?: boolean;\n    supportsReasoningEffort?: boolean;\n    supportsUsageInStreaming?: boolean;\n    supportsFinishReason?: boolean;\n    maxTokensField?: NonNullable<OpenAICompletionsCompat[\'maxTokensField\']>;\n    requiresToolResultName?: boolean;\n    requiresAssistantAfterToolResult?: boolean;\n    requiresNonNullAssistantContent?: boolean;\n    requiresToolsWithToolHistory?: boolean;\n    requiresThinkingAsText?: boolean;\n    requiresReasoningContentOnAssistantMessages?: boolean;\n    thinkingFormat?: PiAiThinkingFormat;\n    chatTemplateKwargs?: Record<string, PiAiChatTemplateKwarg>;\n    chatTemplateArgs?: Record<string, PiAiChatTemplateKwarg>;\n    supportsThinkingTokenBudget?: boolean;\n    thinkingTokenBudgetField?: PiAiThinkingTokenBudgetField;\n    vllmPriority?: number;\n    supportsMaxOutputTokens?: boolean;\n    supportsStrictMode?: boolean;\n    cacheControlFormat?: NonNullable<OpenAICompletionsCompat[\'cacheControlFormat\']>;\n    promptCacheKeyMode?: PiAiPromptCacheKeyMode;\n    supportsLongCacheRetention?: boolean;\n    supportsEagerToolInputStreaming?: boolean;\n    supportsCacheControlOnTools?: boolean;\n    supportsTemperature?: boolean;\n    forceAdaptiveThinking?: boolean;\n    allowEmptySignature?: boolean;\n    supportsStrictTools?: boolean;\n    supportsMessageThreads?: boolean;\n}',
+    declaration: 'export interface PiAiCompatProfile {\n    supportsStore?: boolean;\n    supportsDeveloperRole?: boolean;\n    supportsReasoningEffort?: boolean;\n    supportsUsageInStreaming?: boolean;\n    supportsFinishReason?: boolean;\n    maxTokensField?: NonNullable<OpenAICompletionsCompat[\'maxTokensField\']>;\n    requiresToolResultName?: boolean;\n    requiresAssistantAfterToolResult?: boolean;\n    requiresNonNullAssistantContent?: boolean;\n    requiresToolsWithToolHistory?: boolean;\n    requiresThinkingAsText?: boolean;\n    requiresReasoningContentOnAssistantMessages?: boolean;\n    thinkingFormat?: PiAiThinkingFormat;\n    chatTemplateKwargs?: Record<string, PiAiChatTemplateKwarg>;\n    chatTemplateArgs?: Record<string, PiAiChatTemplateKwarg>;\n    supportsThinkingTokenBudget?: boolean;\n    thinkingTokenBudgetField?: PiAiThinkingTokenBudgetField;\n    vllmPriority?: number;\n    supportsMaxOutputTokens?: boolean;\n    supportsStrictMode?: boolean;\n    cacheControlFormat?: NonNullable<OpenAICompletionsCompat[\'cacheControlFormat\']>;\n    promptCacheKeyMode?: PiAiPromptCacheKeyMode;\n    supportsLongCacheRetention?: boolean;\n    supportsEagerToolInputStreaming?: boolean;\n    supportsCacheControlOnTools?: boolean;\n    supportsTemperature?: boolean;\n    forceAdaptiveThinking?: boolean;\n    allowEmptySignature?: boolean;\n    supportsStrictTools?: boolean;\n    supportsMessageThreads?: boolean;\n    supportsMidConvoSystemMessages?: boolean;\n    supportsMidConvoToolChanges?: boolean;\n}',
   },
   {
     name: 'PiAiModality',
@@ -12302,7 +12675,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ProjectionSnapshot',
-    declaration: 'export interface ProjectionSnapshot {\n    asOfSeq: SessionSeqCursor;\n    values: Partial<SessionProjectionMap>;\n}',
+    declaration: 'export interface ProjectionSnapshot {\n    asOfSeq: SessionSeqCursor;\n    values: Partial<SessionProjectionMap>;\n    meta: Record<string, ProjectionStateMeta>;\n    error?: unknown;\n}',
+  },
+  {
+    name: 'ProjectionStateMeta',
+    declaration: 'export interface ProjectionStateMeta {\n    seq: SessionSeqCursor;\n    stateVersion: number;\n    registered: boolean;\n    error: boolean;\n}',
   },
   {
     name: 'PromptAssembly',
@@ -12370,7 +12747,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PtcBindingFunction',
-    declaration: 'export type PtcBindingFunction = (args: unknown) => Promise<PtcJsonValue>;',
+    declaration: 'export type PtcBindingFunction = (args: unknown, signal?: AbortSignal) => Promise<PtcJsonValue>;',
   },
   {
     name: 'PtcBindingNamespace',
@@ -12419,6 +12796,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PublicAddress',
     declaration: 'export type PublicAddress = ResolvedSocketAddress;',
+  },
+  {
+    name: 'QuestionTimeoutEvent',
+    declaration: 'export type QuestionTimeoutEvent = {\n    remainingMs: number;\n} | {\n    held: true;\n};',
+  },
+  {
+    name: 'QuestionTimeoutId',
+    declaration: 'export type QuestionTimeoutId = Branded<\'QuestionTimeoutId\'>;',
   },
   {
     name: 'QueueAction',
@@ -13993,8 +14378,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ShellSandboxInfo {\n    mode: SandboxMode;\n    denied: boolean;\n    enforcement?: SandboxEnforcement;\n    runnerFailed?: boolean;\n}',
   },
   {
+    name: 'SidechatArchiveUnusedRequest',
+    declaration: 'export interface SidechatArchiveUnusedRequest {\n    readonly sessionId: SessionId;\n}',
+  },
+  {
+    name: 'SidechatArchiveUnusedValue',
+    declaration: 'export interface SidechatArchiveUnusedValue {\n    readonly archived: boolean;\n}',
+  },
+  {
     name: 'SidechatForkRequest',
-    declaration: 'export interface SidechatForkRequest {\n    readonly sessionId: SessionId;\n}',
+    declaration: 'export interface SidechatForkRequest {\n    readonly sessionId: SessionId;\n    readonly titlePrefix?: string;\n}',
   },
   {
     name: 'SidechatForkValue',
@@ -14550,7 +14943,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SystemPrompt',
-    declaration: 'export class SystemPrompt extends Service {\n    static inject;\n    static Config: z<Config>;\n    constructor(ctx: Context, config: Config);\n    section(section: PromptSection): () => void;\n    getSectionOrder(name: PromptSectionOrderName): number;\n    getContextOrder(name: PromptContextOrderName): number;\n    context(context: PromptContext): () => void;\n    suppressRuntimeContext(): () => void;\n    tools(provider: (context: AssembleContext) => ToolProviderResult): () => void;\n    variable(name: string, provider: (context: AssembleContext) => string | undefined): () => void;\n    refreshContext(assembly: PromptAssembly, context: AssembleContext = {}): PromptAssembly;\n    async assemble(context: AssembleContext = {}): Promise<PromptAssembly>;\n}',
+    declaration: 'export class SystemPrompt extends Service {\n    static inject;\n    static Config;\n    constructor(ctx: Context, config: Config);\n    section(section: PromptSection): () => void;\n    getSectionOrder(name: PromptSectionOrderName): number;\n    getContextOrder(name: PromptContextOrderName): number;\n    context(context: PromptContext): () => void;\n    suppressRuntimeContext(): () => void;\n    tools(provider: (context: AssembleContext) => ToolProviderResult): () => void;\n    variable(name: string, provider: (context: AssembleContext) => string | undefined): () => void;\n    refreshContext(assembly: PromptAssembly, context: AssembleContext = {}): PromptAssembly;\n    async assemble(context: AssembleContext = {}): Promise<PromptAssembly>;\n}',
   },
   {
     name: 'SystemPromptMessageSource',
@@ -14702,7 +15095,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'TerminalBackendSession',
-    declaration: 'export interface TerminalBackendSession {\n    readonly motd: string;\n    readonly pid?: number;\n    startSend(request: TerminalSendRequest): TerminalSendOperation;\n    read(request: TerminalReadRequest): TerminalReadResult;\n    signal(signal: TerminalSignal): Promise<TerminalSignalResult>;\n    status(): TerminalSessionStatus;\n    close(reason: string): Promise<void>;\n}',
+    declaration: 'export interface TerminalBackendSession {\n    readonly motd: string;\n    readonly pid?: number;\n    readonly control?: TerminalSessionControl;\n    startSend(request: TerminalSendRequest): TerminalSendOperation;\n    read(request: TerminalReadRequest): TerminalReadResult;\n    signal(signal: TerminalSignal): Promise<TerminalSignalResult>;\n    status(): TerminalSessionStatus;\n    close(reason: string): Promise<void>;\n}',
   },
   {
     name: 'TerminalBackendSpawnSpec',
@@ -14723,6 +15116,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'TerminalFrame',
     declaration: 'export type TerminalFrame = {\n    readonly type: \'snapshot\';\n    readonly sequence: number;\n    readonly screen: string;\n    readonly info: WebTerminalInfo;\n    readonly writable: boolean;\n    readonly inputWindow?: RemoteUplinkWindow;\n} | {\n    readonly type: \'output\';\n    readonly sequence: number;\n    readonly data: string;\n} | {\n    readonly type: \'state\';\n    readonly info: WebTerminalInfo;\n    readonly writable: boolean;\n} | {\n    readonly type: \'ack\';\n    readonly sequence: number;\n    readonly refusal?: \'read-only\' | \'not-running\';\n};',
+  },
+  {
+    name: 'TerminalHandBackOutcome',
+    declaration: 'export type TerminalHandBackOutcome = \'returned\' | \'needs-confirmation\' | \'unavailable\';',
   },
   {
     name: 'TerminalInput',
@@ -14781,6 +15178,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface TerminalSendResult {\n    viewport: string;\n    waitReason: TerminalWaitReason;\n    sessionStatus: TerminalSessionStatus;\n    truncated: boolean;\n}',
   },
   {
+    name: 'TerminalSessionControl',
+    declaration: 'export type TerminalSessionControl = \'agent\' | \'user\';',
+  },
+  {
     name: 'TerminalSessionId',
     declaration: 'export type TerminalSessionId = TerminalSessionIdValue;',
   },
@@ -14790,7 +15191,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'TerminalSessionSnapshot',
-    declaration: 'export interface TerminalSessionSnapshot {\n    sessionId: TerminalSessionIdValue;\n    name?: string;\n    type: string;\n    pid?: number;\n    status: TerminalSessionStatus;\n}',
+    declaration: 'export interface TerminalSessionSnapshot {\n    sessionId: TerminalSessionIdValue;\n    name?: string;\n    type: string;\n    pid?: number;\n    status: TerminalSessionStatus;\n    control?: TerminalSessionControl;\n}',
   },
   {
     name: 'TerminalSessionStatus',
@@ -15454,7 +15855,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WebTerminalInfo',
-    declaration: 'export interface WebTerminalInfo {\n    readonly id: WebTerminalId;\n    readonly title: string;\n    readonly shell: TerminalShell;\n    readonly cwd: string;\n    readonly cols: number;\n    readonly rows: number;\n    readonly state: \'running\' | \'exited\' | \'failed\';\n    readonly exitCode: number | null;\n    readonly error?: string;\n    readonly origin: TerminalParty;\n    readonly control: TerminalParty;\n    readonly sandboxMode?: TerminalSandboxMode;\n}',
+    declaration: 'export interface WebTerminalInfo {\n    readonly id: WebTerminalId;\n    readonly title: string;\n    readonly shell: TerminalShell;\n    readonly cwd: string;\n    readonly cols: number;\n    readonly rows: number;\n    readonly state: \'running\' | \'exited\' | \'failed\';\n    readonly exitCode: number | null;\n    readonly error?: string;\n    readonly origin: TerminalParty;\n    readonly control: TerminalParty;\n    readonly agentReleased?: boolean;\n    readonly sandboxMode?: TerminalSandboxMode;\n}',
   },
   {
     name: 'WebUpgradeRoute',

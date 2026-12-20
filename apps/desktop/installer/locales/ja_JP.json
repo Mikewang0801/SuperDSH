@@ -42,6 +42,8 @@
     "INSTALLER_VERSION_UNKNOWN": "インストール済みの SuperDSH のバージョンを確認できませんでした。現在のバージョンをアンインストールしてから再インストールしてください。",
     "INSTALLER_PRODUCT_TITLE": "SuperDSH",
     "INSTALLER_UNINSTALL_TITLE": "SuperDSH のアンインストール",
+    "INSTALLER_WELCOME": "SuperDSH のインストール",
+    "INSTALLER_BUSY": "SuperDSH をインストール中",
     "INSTALLER_IDENTITY": "公式版 DeepSeek Harness と併用できる独立した SuperDSH アプリです",
     "INSTALLER_REPOSITORY": "GitHub リポジトリ",
     "INSTALLER_COMPLETE": "SuperDSH のインストールが完了しました",

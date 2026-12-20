@@ -138,7 +138,7 @@ pnpm run package:desktop:mac:x64:unsigned
 
 添加 `--check` 仅验证本地配置和工具而不构建，或添加 `--dir` 只生成解包应用。DMG 路径为 `apps/desktop/.desktop-build/targets/<target>/unsigned-artifacts/runs/<run-id>/deepseek-harness-uncensored-<version>-mac-<arch>-unsigned.dmg`。所有检查通过后，命令打印 `DMG:` 及其绝对路径。打开后将应用复制到本地测试目录。
 
-这些命令忽略 `.env.macos` 和继承的发布配置，使用 `com.deepseek.dsh.uncensored` 作为应用 ID，并省略自动更新和强制更新配置。构建工具、标准网络代理与 `DSH_DESKTOP_NPM_REGISTRY` 仍可从 shell 提供。它们跳过 Developer ID 签名、Apple 公证、临时签名钥匙串和公证代理修改。Electron 使用无需证书的本地 ad-hoc 签名，以便修改后的可执行文件能够运行；DMG 不签名。准备阶段和组装后的应用仍执行运行时完整性与冒烟检查。本地构建不生成更新源、ZIP 或发布完成记录，上传命令无法发布这些产物。macOS 可能要求在“系统设置 → 隐私与安全性”中批准打开未经公证的应用。这些构建不暂存 Computer Use helper，因此在准备 Computer Use 时会报告 helper 缺失。
+这些命令忽略 `.env.macos` 和继承的发布配置，使用 `com.deepseek.dsh.uncensored` 作为应用 ID，并省略自动更新和强制更新配置。构建工具、标准网络代理与 `DSH_DESKTOP_NPM_REGISTRY` 仍可从 shell 提供。它们跳过 Developer ID 签名、Apple 公证、临时签名钥匙串和公证代理修改。Electron 使用无需证书的本地 ad-hoc 签名，以便修改后的可执行文件能够运行；DMG 不签名。准备阶段和组装后的应用仍执行运行时完整性与冒烟检查。本地构建不生成更新源、ZIP 或发布完成记录，上传命令无法发布这些产物。macOS 可能要求在“系统设置 → 隐私与安全性”中批准打开未经公证的应用。这些构建会在打包前为当前架构构建 ad-hoc 签名的 Computer Use helper 并随包提供，因此无需 Apple 开发者证书即可启用自动电脑操作；helper 二进制变化后可能需要重新授权。
 
 <a id="linux-x64-inspection-packages"></a>
 
@@ -151,11 +151,13 @@ pnpm run package:desktop:linux:x64:unsigned --check
 pnpm run package:desktop:linux:x64:unsigned --build-version auto
 ```
 
-在 Debian 上运行 `python3 scripts/acceptance/linux-media.py <package.deb> --results <directory>` 验收最终 DEB 的图片处理。需要 Xvfb、xclip、dpkg、Python 3.11 或更高版本，以及 Pillow 和 Playwright 的 Python 包。脚本把 DEB 解到临时目录，在独立 X 显示中粘贴 PNG，并验证随包 CLI 把图像传到本机模拟模型接口。回执记录 DEB 的 SHA-256 和粘贴前后的缩略图数量。
+运行 `python3 scripts/acceptance/linux-media.py <package.deb> --results <directory>` 验收最终 DEB。需要 Xvfb、xclip、dpkg、Python 3.11 或更高版本、Pillow 和 Playwright。脚本核对桌面入口、八种尺寸的 hicolor 图标与托盘位图，在独立显示环境中进入工作区，检查两个顶栏菜单并粘贴 PNG，再通过本机模拟接口验证 CLI 图片往返。回执记录 DEB 的 SHA-256 和粘贴前后的缩略图数量。
 
-命令在 `apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/runs/<run-id>/` 生成 deb 和 tar.gz。追加 `--dir` 时停在 `linux-unpacked`。可执行文件和桌面入口使用 `deepseek-harness-uncensored`；运行时、CLI 和资料身份与官方 DSH 分开。目录 smoke 检查打包运行时，不代表安装、桌面集成、升级和移除通过。
+x64 命令在 `apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/runs/<run-id>/` 生成 DEB、RPM 和 tar.gz。arm64 生成 DEB 和 tar.gz。追加 `--dir` 时停在解包后的应用目录。DEB 和 RPM 将 `resources/icons` 的多尺寸 PNG 安装到 hicolor 目录，供 `deepseek-harness-uncensored` 桌面入口使用。
 
-Linux 完整打包在记录成功前用 `linux-unpacked` 核对最终 tar.gz 和 Debian 包。检查读取两个归档内的桌面程序、`resources/app.asar` 和 CLI 启动器，比对三者的 SHA-256，并核对两个启动文件的执行权限。Debian 包的 XZ 载荷由构建使用的 7-Zip 流式解压。
+Linux 完整打包将各个归档内的桌面程序、`resources/app.asar`、`resources/tray.png` 和 CLI 启动器与组装目录逐一比对 SHA-256，并核对两个启动文件的执行权限，同时拒绝其他账户无法读取或遍历的应用文件和目录。DEB 和 RPM 都检查桌面入口及全部 8 种尺寸的 hicolor 图标是否存在并可读。组装时仅调整应用产物与图标副本的权限。清理脚本区分升级与卸载。从 2026.12.15.4 或更早的 DEB 升级时，预安装脚本只修复旧包清单中位于应用目录内、属主为 root 且权限为 0700 的目录，跳过符号链接和显式 dpkg 权限覆盖。RPM 在旧包的 `%postun` 执行后通过 `%posttrans` 恢复命令入口及适用的 AppArmor 配置。
+
+发布验收使用 `umask 077` 构建，在隔离环境中按系统属主安装成品包，换用普通用户启动程序并读取桌面入口和图标。通过原生包管理器分别验证全新安装、从上一正式版升级及卸载，每次事务完成后核对命令入口。安装和升级后执行 `sh scripts/acceptance/linux-installed-access.sh installed`，卸载后改用 `removed`。单独记录解包测试结果。Debian 包的 XZ 载荷由构建使用的 7-Zip 流式解压。
 
 便携启动时，将完整的 tar.gz 解压到有权限的目录，再进入解压后的应用目录运行 `./deepseek-harness-uncensored`。将 `resources/` 保留在可执行文件旁。启动后使用独立的 DSHU 配置和资料。
 
@@ -285,7 +287,9 @@ NSIS 在安装阶段清理临时解压目录，完成后才显示完成页或自
 
 ## Desktop 运行时准备
 
-成品冒烟检查从最终 `app.asar` 内解析 Electron 桌面主进程的必需依赖和 peer 依赖。Linux 归档验收还会逐文件核对封存的 `dsh/` 清单，要求随包 Node 启动 CLI 和 Host 使用的 `app.asar.unpacked/dsh/` 中存在全部文件。准备阶段的冒烟通过后仍须执行这两项成品检查。
+运行时归档校验发现文件缺失、多余、链接异常、大小或 SHA-256 不符、可执行权限不符时，会报告相对路径并停止打包。
+
+Electron 在最终 `app.asar` 内解析桌面主进程的必需依赖和 peer 依赖。准备阶段与成品检查都使用实际的 Host 可执行文件验证 sharp 的 PNG 编解码。Linux 使用随包独立 Node 验证 sharp、CLI 和 Host，归档验收还会逐项核对 `app.asar.unpacked/dsh/` 中的封存文件。
 
 `runtime:declared-entries` 阶段检查已复制到生产运行时的 Seep 包。包、入口、参考文件或许可证缺失都会停止打包。该阶段按照源码锁文件核对资源摘要，并输出已验证的提交与上游文件数。[Seep 包检查](../../../packages/skill/seep-knowledge/README.zh.md)
 

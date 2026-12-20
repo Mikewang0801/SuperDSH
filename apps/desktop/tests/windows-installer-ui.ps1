@@ -209,6 +209,24 @@ public static class InstallerCapture {
         }
     }
 
+    public static IntPtr FindFolderPicker(int process, string caption) {
+        IntPtr result = IntPtr.Zero;
+        EnumWindows(delegate(IntPtr window, IntPtr data) {
+            uint owner;
+            GetWindowThreadProcessId(window, out owner);
+            if (owner != process || !IsWindowVisible(window) || Text(window) != caption) return true;
+            // The Common Item Dialog has a DirectUI surface. The old tree-only picker does not.
+            EnumChildWindows(window, delegate(IntPtr child, IntPtr unused) {
+                var kind = new StringBuilder(128);
+                GetClassName(child, kind, kind.Capacity);
+                if (kind.ToString() == "DirectUIHWND") result = window;
+                return result == IntPtr.Zero;
+            }, IntPtr.Zero);
+            return result == IntPtr.Zero;
+        }, IntPtr.Zero);
+        return result;
+    }
+
     public static IntPtr FindProcessDialog(int process) {
         IntPtr result = IntPtr.Zero;
         EnumWindows(delegate(IntPtr window, IntPtr data) {
@@ -237,6 +255,15 @@ public static class InstallerCapture {
     public static string Text(IntPtr window) {
         var text = new StringBuilder(512);
         GetWindowText(window, text, text.Capacity);
+        return text.ToString();
+    }
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode)]
+    static extern IntPtr ReadEditText(IntPtr window, uint message, IntPtr capacity, StringBuilder value);
+    // GetWindowText across processes can return the edit's original caption after WM_SETTEXT.
+    public static string EditValue(IntPtr edit) {
+        var text = new StringBuilder(1024);
+        ReadEditText(edit, 0x000D, (IntPtr)text.Capacity, text);
         return text.ToString();
     }
 

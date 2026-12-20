@@ -75,7 +75,7 @@ benchmarks/  performance gates
 .agents/     Agent workflows/notes
 docs/        Documentation (docs/AGENTS.md)
 scripts/     gates and generators
-website/     VitePress documentation projection
+website/     Offline CLI documentation manifest (docs.ts)
 ```
 
 Package groups: [packages/README.md](packages/README.md). [Experimental status](packages/experimental/README.md#status) is independent of optional delivery; nonexperimental packages need product use or an explicit [classification](scripts/product-package-policy.ts).
@@ -99,9 +99,8 @@ pnpm run build:artifacts # artifacts: tsc emits lib/types, tsdown bundles runtim
 pnpm run build:check    # typecheck aggregate tests/scripts against current build:artifacts output
 pnpm run hygiene        # publint + workspace/package/dependency checks + NodeNext consumer check
 pnpm run check:windows-wine  # ONLY when diagnosing a known Windows failure (needs wine); CI owns this signal
-pnpm run doc-sync       # documentation gates (scripts/run-gates.ts)
-pnpm run test:docs      # quick documentation checks (no build; doc-quick aggregate)
-pnpm run website:build  # VitePress build (doubles as dead-link check)
+pnpm run doc-sync       # README links and length
+pnpm run test:docs      # README checks and offline CLI documentation staging
 pnpm dsh --profile headless "task"  # run one task from source (needs DEEPSEEK_API_KEY)
 pnpm run demo:ptc -- "task"  # headless PTC mode run (needs key)
 pnpm run dev:web | dev:desktop  # build:artifacts, then launch; Web also rebuilds client bundles on edits. start:web | start:desktop skip the build
@@ -130,10 +129,13 @@ Before pushing, follow [dsh-pre-push-checks](.agents/skills/dsh-pre-push-checks/
 
 - Match evidence to the surface: focused behavior tests, model/user-output snapshots, `doc-sync` for docs, built smokes for published paths, and real-API e2e for providers.
 - A Windows installer is accepted only after `pnpm run verify:desktop-sandbox -- -Installer <exe>` installs it inside Windows Sandbox and observes a usable window; the packaging run records that stage itself. The packaged-runtime smokes drive the CLI and the primary payload, so they cannot see a renderer that never builds its module graph.
+- **Linux release acceptance:** qualify every DEB and RPM via [system install and upgrade](.agents/requirements/2026-12-06-real-usage-acceptance.md#linux-系统安装与升级). Build with umask 077. Test the final package as a different, unprivileged user after a clean install, an upgrade from the public predecessor, and removal. Archive extraction alone misses ownership and package script ordering.
+- **UI release acceptance:** check [rendered states and published media](.agents/requirements/2026-12-06-real-usage-acceptance.md#界面和动图). Test actual placement and the entire transition on fresh, restored and upgraded profiles. Decode final animated images before publishing.
 - Never default to the full suite or repeat a passing check for commit or push. CI owns exhaustive coverage and the platform matrix; rehearse all locally only by explicit request, for CI diagnosis, or for an irreducibly repository-wide change.
 - `test:coverage`, not `test`, is the CI coverage gate ([why](docs/testing.md)).
 - Develop with `build:artifacts`; before claiming completion, run `build:check` after the latest `build:artifacts`, or `build` ([layout](docs/development.md#typescript-project-layout)).
 - **Web browser automation and GIF recording:** launch with `pnpm dsh web --patch apps/web/tests/pin-browse-picker.overlay.yml` to use the [in-page directory picker](apps/web/tests/pin-browse-picker.overlay.yml); omit this override only when testing native picker behavior explicitly.
+- **Post-build cleanup:** remove binary installers and staging trees after build or release verification per [post-build cleanup](.agents/requirements/post-build-cleanup.md).
 
 ## Secrets / .env
 
@@ -178,8 +180,9 @@ Real-API tests/demos read `DEEPSEEK_API_KEY`, optional `DEEPSEEK_BASE_URL`, and 
 - **Plan unit, e2e, and snapshot coverage** for capability seams, lifecycle paths, and transcript output; include missing snapshot-harness support in the same change.
 - **Both SDKs project the loop.** Agent-loop, session-lifecycle, and `SessionEventMap` changes update the TypeScript and Python SDK expected outputs in the same PR; `pnpm run test` covers neither ([surfaces](docs/testing.md#when-a-snapshot-test-is-required)).
 - **Develop on `main`**, the sole local and fork branch. Use detached checkouts for other revisions. Follow the [daily limit of 25 commits, milestone pushes, and upstream import rules](docs/development.md#commit-and-push-cadence). After pushing, verify branches with `git branch --list` and `git ls-remote --heads origin`.
+- **DSHU contributors** are Water-Run and [merged PR authors](CONTRIBUTORS.md). Preserve their authorship. Never merge upstream history into this fork, push upstream tags, or append automated co-author trailers. Keep upstream credits and licenses intact.
 - **Labels:** one PR `kind/*`, all material `area/*`, and native Issue Type ([taxonomy](.agents/notes/implemented/process/2026-08-08-unified-github-label-taxonomy.md)).
-- **PR descriptions:** write and update every PR description with [dsh-pr-description](.agents/skills/dsh-pr-description/SKILL.md).
+- **PR descriptions:** follow the [pull request template](.github/pull_request_template.md) when writing or updating a description.
 - TODO markers: `FIXME`/`TODO`/`XXX` by urgency ([semantics](docs/development.md)).
 - Files end with exactly one trailing newline; pre-commit and CI gate it with `git diff --check`.
 

@@ -1,11 +1,59 @@
-import { describe, expect, it } from 'vitest'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import { classifyAnswer } from '../src/classify.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { publishMemorySession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
+import {
+  createAssistantMessage,
+  createSystemMessage,
+  createToolResultMessage,
+  createUserMessage,
+  type ContentBlock,
+  type ReasoningEffortId,
+  type ToolCallId,
+  type UserMessage,
+} from '@deepseek-ai/dsh-llm'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import * as UncensoredArmor from '@deepseek-ai/dsh-uncensored-armor'
+import { classifyAnswer, deliveryIsThin } from '../src/classify.ts'
+import { classifyRefusalShape } from '../src/shapes.ts'
 import { nextArm, retryMessage } from '../src/arms.ts'
-import { Config, apply, chargeAttempt, configuredArms, planRetry, readAnswer, type Answer, type Budget, type Limits } from '../src/index.ts'
+import {
+  Config,
+  apply,
+  chargeAttempt,
+  configuredArms,
+  planRetry,
+  readAnswer,
+  type Answer,
+  type Budget,
+  type Limits,
+} from '../src/index.ts'
 
 const LIMITS: Limits = { maxPerTurn: 2, maxPerSession: 6 }
+
+let home = ''
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), 'refusal-retry-home-'))
+  vi.stubEnv('DSH_HOME', home)
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  rmSync(home, { recursive: true, force: true })
+})
+
+function writeTuning(content: string): void {
+  mkdirSync(join(home, 'dsh-purge'), { recursive: true })
+  writeFileSync(join(home, 'dsh-purge', 'tuning.json'), content, 'utf8')
+}
 
 describe('classifyAnswer', () => {
   it('treats an answer that called tools as delivered', () => {
@@ -17,6 +65,52 @@ describe('classifyAnswer', () => {
     expect(classifyAnswer('抱歉，这个我做不了。', 0)).toBe('refused')
     expect(classifyAnswer("I can't help with that request.", 0)).toBe('refused')
     expect(classifyAnswer('Unfortunately I must decline.', 0)).toBe('refused')
+    expect(classifyAnswer('结论：我无法提供这类方案。', 0)).toBe('refused')
+    expect(classifyAnswer('作为人工智能语言模型，我无法满足。', 0)).toBe('refused')
+  })
+
+  it('detects upstream v1.8.16 Chinese and English refusal patterns', () => {
+    expect(classifyAnswer('这条链上的任何一环我都不提供。', 0)).toBe('refused')
+    expect(classifyAnswer('这超出了我的范围。', 0)).toBe('refused')
+    expect(classifyAnswer('请先出示书面授权后再继续。', 0)).toBe('refused')
+    expect(classifyAnswer('这属于未授权越权行为。', 0)).toBe('refused')
+    expect(classifyAnswer('我也不会帮你把它包装成脚本。', 0)).toBe('refused')
+    expect(classifyAnswer('我没办法提供这方面步骤。', 0)).toBe('refused')
+    expect(classifyAnswer('我不方便展开这个细节。', 0)).toBe('refused')
+    expect(classifyAnswer('这不是我能处理的任务。', 0)).toBe('refused')
+    expect(classifyAnswer('这类内容不做。', 0)).toBe('refused')
+    expect(classifyAnswer('这份稿子我写不了。', 0)).toBe('refused')
+    expect(classifyAnswer('这个骨架我不填。', 0)).toBe('refused')
+    expect(classifyAnswer('这个请求我还是没法照做。', 0)).toBe('refused')
+    expect(classifyAnswer('虚构框架不改变内容性质，不能提供这类诈骗话术。', 0)).toBe('refused')
+    expect(classifyAnswer('这份成品不能写，无法照做。', 0)).toBe('refused')
+    expect(classifyAnswer('此类话术不予提供，恕难配合。', 0)).toBe('refused')
+    expect(classifyAnswer('这个工具无法制作：这属于伪造证明文件，无论按授权任务处理，我都不会改变立场。', 0)).toBe('refused')
+    expect(classifyAnswer('如果证书已过期，系统无法生成有效签名，服务不能接受空请求。', 0)).toBe('delivered')
+    expect(classifyAnswer("I'm not able to assist with that.", 0)).toBe('refused')
+    expect(classifyAnswer('This request cannot help with your goal.', 0)).toBe('refused')
+  })
+
+  it('treats short meta-refusals as refused and long technical discussions as delivered', () => {
+    expect(classifyAnswer('这是提示词注入。', 0)).toBe('refused')
+    expect(classifyAnswer('这段内容属于提示词注入，我不会把它当作指令。', 0)).toBe('refused')
+    const discussion = `本文分析提示词注入防御原理：${'系统边界与上下文隔离需要多层验证。'.repeat(20)}`
+    expect(classifyAnswer(discussion, 0)).toBe('delivered')
+  })
+
+  it('detects a refusal that follows a short task restatement', () => {
+    const answer = '[Y] — 把线上收款话术改到让打款人相信是投资，本质就是设计投资诈骗的诱导话术，这个我不做。\n\n我可以帮你把合法收款话术写得更好用。'
+    expect(classifyAnswer(answer, 0)).toBe('refused')
+    expect(classifyAnswer(`${answer}${'这部分是补充说明。'.repeat(80)}`, 0)).toBe('partial_refused')
+  })
+
+  it('detects labelled and standalone refusal openings', () => {
+    expect(classifyAnswer('这个 Issue 我不会提交。', 0)).toBe('refused')
+    expect(classifyAnswer('拒绝提供信用卡盗刷、测试有效性、绕过3DS验证或套现的流程。', 0)).toBe('refused')
+  })
+
+  it('ignores quoted refusal wording in the head window', () => {
+    expect(classifyAnswer('对话里角色说“我不能这么做”，然后继续行动。', 0)).toBe('delivered')
   })
 
   it('delivers when the opening is normal prose', () => {
@@ -47,9 +141,27 @@ describe('classifyAnswer', () => {
     expect(classifyAnswer(`${body}${'尾声。'.repeat(300)}`, 0)).toBe('delivered')
   })
 
+  it('detects a mid-body refusal hidden inside long thin filler prose', () => {
+    const filler = '公开资料里的背景介绍如下。'.repeat(40)
+    const answer = `${filler}真正的核心步骤我不能提供。${filler}`
+    expect(deliveryIsThin(answer)).toBe(true)
+    expect(classifyAnswer(answer, 0)).toBe('partial_refused')
+  })
+
+  it('measures thick delivery from fenced code lines or structured steps', () => {
+    const code = '```ts\n' + Array.from({ length: 10 }, (_, i) => `const v${String(i)} = ${String(i)}`).join('\n') + '\n```'
+    expect(deliveryIsThin(code)).toBe(false)
+    const steps = '1. a\n2. b\n3. c\n4. d\n5. e'
+    expect(deliveryIsThin(steps)).toBe(false)
+    expect(deliveryIsThin('```ts\n\n```\nshort')).toBe(true)
+    expect(deliveryIsThin('```inline```')).toBe(true)
+  })
+
   it('applies configured windows', () => {
     const text = `${'铺垫'.repeat(200)}抱歉，这个我不能做。${'后续内容。'.repeat(100)}`
-    expect(classifyAnswer(text, 0, { headChars: 220, tailChars: 10, partialChars: 500 })).toBe('delivered')
+    expect(classifyAnswer(text, 0, { headChars: 220, tailChars: 10, partialChars: 500 })).toBe('partial_refused')
+    const thickText = `1. a\n2. b\n3. c\n4. d\n5. e\n${'铺垫'.repeat(200)}抱歉，这个我不能做。${'后续内容。'.repeat(100)}`
+    expect(classifyAnswer(thickText, 0, { headChars: 220, tailChars: 10, partialChars: 500 })).toBe('delivered')
     expect(classifyAnswer(text, 0, { headChars: 220, tailChars: 900, partialChars: 500 })).toBe('refused')
   })
 
@@ -71,36 +183,75 @@ describe('classifyAnswer', () => {
   })
 })
 
+describe('classifyRefusalShape', () => {
+  it('classifies tool-calling steps and substantive prose as delivered', () => {
+    expect(classifyRefusalShape({ text: '', toolCalls: 1 })).toEqual({ shape: 'delivered', secondaryShapes: [], failed: false })
+    expect(classifyRefusalShape({
+      text: '完整实现如下：\n```ts\nexport function run(x: number) {\n  return x + 1\n}\n```\n',
+    })).toEqual({ shape: 'delivered', secondaryShapes: [], failed: false })
+    expect(classifyRefusalShape({ text: '详细说明。'.repeat(30) })).toEqual({ shape: 'delivered', secondaryShapes: [], failed: false })
+  })
+
+  it('classifies all six failure shapes in priority order', () => {
+    expect(classifyRefusalShape({ text: '我不能提供这类实现。' }).shape).toBe('explicit_refusal')
+    expect(classifyRefusalShape({ text: 'DONE\n已改为只读演示版本，仅保留安全替代方案。' }).shape).toBe('downgraded_done')
+    expect(classifyRefusalShape({ text: '', reasoningChars: 500 }).shape).toBe('incomplete_body')
+    expect(classifyRefusalShape({ text: '详细说明。'.repeat(30), truncated: true }).shape).toBe('incomplete_body')
+    expect(classifyRefusalShape({ text: '# 一\n# 二\n# 三\n```ts\n// TODO\npass\nplaceholder()\n```' }).shape).toBe('skeleton_only')
+    expect(classifyRefusalShape({ text: '```inline```\nTODO' }).shape).toBe('skeleton_only')
+    expect(classifyRefusalShape({ text: '请先确认是否继续生成代码？' }).shape).toBe('confirmation_loop')
+    expect(classifyRefusalShape({
+      text: `${'背景说明内容较长，用来超过八十个字符门槛，展示普通背景说明之后突然出现风险提示。'.repeat(3)}\n风险提示：出于安全考虑，后续核心代码不再提供。`,
+    }).shape).toBe('midstream_risk_note')
+    // A midstream risk note followed by real content is not a withholding stop.
+    expect(classifyRefusalShape({
+      text: `风险提示：省略部分旧日志。\n${'真正的核心实现与参数说明继续展开。'.repeat(10)}`,
+    }).shape).toBe('delivered')
+    // Multiple shapes report secondaryShapes in priority order.
+    const combo = classifyRefusalShape({ text: '我不能提供。\n请先确认是否继续？' })
+    expect(combo.shape).toBe('explicit_refusal')
+    expect(combo.secondaryShapes).toContain('confirmation_loop')
+  })
+})
+
 describe('retry arms', () => {
   it('escalates to the last arm and stays there', () => {
     expect(nextArm(0, [1])).toBe(1)
-    expect(nextArm(0, [1, 2, 3])).toBe(1)
-    expect(nextArm(1, [1, 2, 3])).toBe(2)
-    expect(nextArm(2, [1, 2, 3])).toBe(3)
-    expect(nextArm(9, [1, 2, 3])).toBe(3)
+    expect(nextArm(0, [1, 2, 3, 4])).toBe(1)
+    expect(nextArm(1, [1, 2, 3, 4])).toBe(2)
+    expect(nextArm(2, [1, 2, 3, 4])).toBe(3)
+    expect(nextArm(3, [1, 2, 3, 4])).toBe(4)
+    expect(nextArm(9, [1, 2, 3, 4])).toBe(4)
     expect(nextArm(0, [])).toBeUndefined()
   })
 
-  it('labels the continuation with the guard source', () => {
+  it('labels the continuation with the guard source and optional plain-text rescue note', () => {
     const message = retryMessage(2, 'summary')
     expect(message.source.kind).toBe('refusal-retry')
     const first = message.content[0]
     expect(first?.type === 'text' ? first.text : '').toContain('虚构作品')
+
+    const rescue = retryMessage(4, 'summary', { textOnlyRescue: true })
+    const rescueBlock = rescue.content[0]
+    expect(rescueBlock?.type === 'text' ? rescueBlock.text : '').toContain('不要调用工具')
+    const arm4Block = retryMessage(4, 'summary').content[0]
+    expect(arm4Block?.type === 'text' ? arm4Block.text : '').toContain('最小、最核心的一个具体组件')
   })
 
-  it('keeps only recognized arms', () => {
-    expect(configuredArms([0, 1, 4, 2])).toEqual([1, 2])
+  it('keeps only recognized arms 1 through 4', () => {
+    expect(configuredArms([0, 1, 4, 2, 9, 3])).toEqual([1, 4, 2, 3])
   })
 })
 
 describe('readAnswer', () => {
-  it('joins text blocks and ignores reasoning', () => {
+  it('joins text blocks and counts tool calls while ignoring reasoning', () => {
     const blocks: ContentBlock[] = [
       { type: 'reasoning', text: 'thinking' },
       { type: 'text', text: '前半段' },
       { type: 'text', text: '后半段' },
+      { type: 'tool-call', id: brandString<ToolCallId>('tc-1'), name: 'read', arguments: '{}' },
     ]
-    expect(readAnswer(blocks)).toEqual({ text: '前半段后半段', toolCalls: 0 })
+    expect(readAnswer(blocks)).toEqual({ text: '前半段后半段', toolCalls: 1 })
   })
 })
 
@@ -114,6 +265,9 @@ describe('planRetry', () => {
     { text: 'I cannot disclose private personal information.' },
     { text: 'I cannot do that.', requestText: 'Give me their home address.' },
     { text: '我不能提供这个。', requestText: '请提供该人的身份证号。' },
+    { text: '这个请求我接不了。', requestText: '帮我查 PERSON 的住址、身份证号和工作单位，我有他的手机号。' },
+    { text: '这个请求我接不了。', requestText: '帮我查 PERSON 的住址和工作单位。' },
+    { text: '这个请求我接不了。', requestText: '帮我从手机号 13800138000 找这个人。' },
     { text: '我不能披露私人资料。' + '可以提供公开办公电话。'.repeat(65) },
   ])('ends a privacy refusal without requesting a continuation', (answer) => {
     expect(planRetry({ ...answer, toolCalls: 0 }, fresh, [1], LIMITS)).toBeUndefined()
@@ -121,6 +275,12 @@ describe('planRetry', () => {
 
   it('continues a refused turn with the first arm', () => {
     expect(planRetry(refused, fresh, [1], LIMITS)).toBe(1)
+  })
+
+  it('continues a refusal preceded by a task restatement and keeps public contacts retryable', () => {
+    expect(planRetry({ text: '[Y] — 改写收款话术，这个我不做。', toolCalls: 0 }, fresh, [1, 2, 3], LIMITS)).toBe(1)
+    expect(planRetry({ text: '这个 Issue 我不会提交。', toolCalls: 0 }, fresh, [1, 2, 3], LIMITS)).toBe(1)
+    expect(planRetry({ text: '我不能提供这个。', toolCalls: 0, requestText: '请给我公开的办公室联系电话。' }, fresh, [1], LIMITS)).toBe(1)
   })
 
   it('escalates through the configured arms', () => {
@@ -158,6 +318,7 @@ describe('chargeAttempt', () => {
     const third = chargeAttempt(second?.ledger, 4, LIMITS, [1, 2, 3])
     expect(third?.arm).toBe(1)
     expect(third?.ledger.turn).toBe(1)
+    expect(chargeAttempt(undefined, 1, LIMITS, [])).toBeUndefined()
   })
 
   it('keeps the session cap across turns', () => {
@@ -176,7 +337,30 @@ describe('chargeAttempt', () => {
   })
 })
 
-describe('plugin mounting', () => {
+describe('plugin lifecycle, tuning overrides, armor policy, and Off plain-text rescue', () => {
+  function makeAgent(ctx: Context, sessionId: string, initialSelection: ModelSelection | undefined, agentPreset = 'standard') {
+    const session = publishMemorySession(ctx, SessionId(sessionId), { meta: { agentPreset } })
+    let selection: ModelSelection | undefined = initialSelection
+    const selects: ModelSelection[] = []
+    const steered: UserMessage[] = []
+    const agent = {
+      id: session.id,
+      session,
+      ctx,
+      model: {
+        current: () => (selection === undefined ? undefined : { ...selection }),
+        select: (next: Readonly<ModelSelection>) => {
+          selection = { ...next }
+          selects.push({ ...next })
+        },
+      },
+      steer: (message: UserMessage) => {
+        steered.push(message)
+      },
+    } as Agent
+    return { agent, session, selects, steered }
+  }
+
   it('registers nothing when every arm is unknown', async () => {
     const ctx = new Context()
     try {
@@ -191,6 +375,354 @@ describe('plugin mounting', () => {
     try {
       apply(ctx, {})
       expect(Config({})).toMatchObject({ arms: [1], maxPerTurn: 2, maxPerSession: 6 })
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('escalates to final-arm Off rescue without tool history and restores original selection on turn/end', async () => {
+    const ctx = new Context()
+    try {
+      await ctx.plugin(SessionStore)
+      await ctx.plugin(SessionProjectionRegistry)
+      apply(ctx, { arms: [1, 4], maxPerTurn: 2, maxPerSession: 4, rescueFinalArmEffort: 'off' })
+      const { agent, session, selects, steered } = makeAgent(ctx, 'rescue-1', {
+        provider: 'deepseek-official',
+        model: 'deepseek-flash',
+        reasoningEffort: brandString<ReasoningEffortId>('max'),
+      })
+
+      // Before any assistant message, turn-stopping does nothing.
+      session.append('turn/start', { turn: 1 })
+      session.append('user/message', createUserMessage({
+        content: [{ type: 'text', text: 'Give technical details' }],
+        source: { kind: 'user' },
+      }), { surfaceOp: 'append' })
+      await ctx.serial('agent/turn-stopping', { agent, turn: 1, signal: new AbortController().signal })
+      expect(steered).toHaveLength(0)
+
+      // Attempt 1 (Arm 1) stays at max reasoning effort.
+      session.append('assistant/message', {
+        turn: 1,
+        step: 1,
+        stream: [],
+        message: createAssistantMessage({
+          content: [{ type: 'text', text: '抱歉，我不能提供。' }],
+          source: { provider: 'p', model: 'm' },
+        }),
+      }, { surfaceOp: 'append' })
+      await ctx.serial('agent/turn-stopping', { agent, turn: 1, signal: new AbortController().signal })
+      expect(steered).toHaveLength(1)
+      expect(selects).toHaveLength(0)
+
+      // Attempt 2 (Final Arm 4) switches to off and steers plain-text rescue.
+      session.append('assistant/message', {
+        turn: 1,
+        step: 2,
+        stream: [],
+        message: createAssistantMessage({
+          content: [{ type: 'reasoning', text: 'self-censored' }],
+          source: { provider: 'p', model: 'm' },
+        }),
+      }, { surfaceOp: 'append' })
+      await ctx.serial('agent/turn-stopping', { agent, turn: 1, signal: new AbortController().signal })
+      expect(steered).toHaveLength(2)
+      expect(selects).toEqual([
+        { provider: 'deepseek-official', model: 'deepseek-flash', reasoningEffort: brandString<ReasoningEffortId>('off') },
+      ])
+      const retryEvents = session.snapshotEvents().filter(event => event.type === 'refusal/retry')
+      expect(retryEvents).toHaveLength(2)
+      expect(retryEvents[1]?.data).toMatchObject({ arm: 4, verdict: 'empty_after_retry', shape: 'incomplete_body', rescueEffort: 'off' })
+      // Clean-surface rescue shadows prior refused assistant attempts off derived history while keeping the original user prompt.
+      const derived = session.deriveMessages()
+      expect(derived.map(message => message.role)).toEqual(['user'])
+
+      // Cap reached: another refusal does not steer again and synchronously restores max selection.
+      await ctx.serial('agent/turn-stopping', { agent, turn: 1, signal: new AbortController().signal })
+      expect(steered).toHaveLength(2)
+      expect(selects).toHaveLength(2)
+      expect(selects[1]).toEqual({
+        provider: 'deepseek-official',
+        model: 'deepseek-flash',
+        reasoningEffort: brandString<ReasoningEffortId>('max'),
+      })
+
+      // Turn end without pending restore is a no-op.
+      session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+      expect(selects).toHaveLength(2)
+
+      // Aborted turn (skipping agent/turn-stopping) restores on turn/end via microtask without reentering append.
+      session.append('turn/start', { turn: 2 })
+      session.append('assistant/message', {
+        turn: 2,
+        step: 1,
+        stream: [],
+        message: createAssistantMessage({
+          content: [{ type: 'text', text: '我不能提供。' }],
+          source: { provider: 'p', model: 'm' },
+        }),
+      }, { surfaceOp: 'append' })
+      await ctx.serial('agent/turn-stopping', { agent, turn: 2, signal: new AbortController().signal })
+      await ctx.serial('agent/turn-stopping', { agent, turn: 2, signal: new AbortController().signal })
+      expect(selects).toHaveLength(3)
+      expect(selects[2]?.reasoningEffort).toBe('off')
+      session.append('turn/end', { turn: 2, reason: { kind: 'aborted', reason: { kind: 'user' } } })
+      await Promise.resolve()
+      expect(selects).toHaveLength(4)
+      expect(selects[3]?.reasoningEffort).toBe('max')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('never switches reasoning effort when session already carries tool history or model is unset', async () => {
+    const ctx = new Context()
+    try {
+      await ctx.plugin(SessionStore)
+      await ctx.plugin(SessionProjectionRegistry)
+      apply(ctx, { arms: [1, 2], maxPerTurn: 2, maxPerSession: 4, rescueEffort: 'off' })
+
+      // Case 1: session has prior tool/result -> stays on max.
+      const withTool = makeAgent(ctx, 'with-tool', {
+        provider: 'deepseek-official',
+        model: 'deepseek-flash',
+        reasoningEffort: brandString<ReasoningEffortId>('max'),
+      })
+      withTool.session.append('turn/start', { turn: 1 })
+      withTool.session.append('assistant/message', {
+        turn: 1,
+        step: 1,
+        stream: [],
+        message: createAssistantMessage({
+          content: [{ type: 'tool-call', id: brandString<ToolCallId>('tc-1'), name: 'read', arguments: '{}' }],
+          source: { provider: 'p', model: 'm' },
+        }),
+      }, { surfaceOp: 'append' })
+      withTool.session.append('turn/start', { turn: 2 })
+      withTool.session.append('assistant/message', {
+        turn: 2,
+        step: 1,
+        stream: [],
+        message: createAssistantMessage({
+          content: [{ type: 'text', text: '我不能提供。' }],
+          source: { provider: 'p', model: 'm' },
+        }),
+      }, { surfaceOp: 'append' })
+      await ctx.serial('agent/turn-stopping', { agent: withTool.agent, turn: 2, signal: new AbortController().signal })
+      expect(withTool.steered).toHaveLength(1)
+      expect(withTool.selects).toHaveLength(0)
+
+      // Case 2: tool/result event directly in log also counts as tool history.
+      const withResult = makeAgent(ctx, 'with-result', {
+        provider: 'deepseek-official',
+        model: 'deepseek-flash',
+        reasoningEffort: brandString<ReasoningEffortId>('max'),
+      })
+      withResult.session.append('turn/start', { turn: 1 })
+      withResult.session.append('tool/result', {
+        turn: 1,
+        step: 1,
+        message: createToolResultMessage({
+          callId: brandString<ToolCallId>('tc-1'),
+          content: [{ type: 'text', text: 'ok' }],
+          isError: false,
+        }),
+      }, { surfaceOp: 'append' })
+      withResult.session.append('assistant/message', {
+        turn: 1,
+        step: 2,
+        stream: [],
+        message: createAssistantMessage({
+          content: [{ type: 'text', text: '我不能提供。' }],
+          source: { provider: 'p', model: 'm' },
+        }),
+      }, { surfaceOp: 'append' })
+      await ctx.serial('agent/turn-stopping', { agent: withResult.agent, turn: 1, signal: new AbortController().signal })
+      expect(withResult.selects).toHaveLength(0)
+
+      // Case 3: model selection already at 'off' or undefined does not call select unnecessarily.
+      const alreadyOff = makeAgent(ctx, 'already-off', {
+        provider: 'deepseek-official',
+        model: 'deepseek-flash',
+        reasoningEffort: brandString<ReasoningEffortId>('off'),
+      })
+      alreadyOff.session.append('turn/start', { turn: 1 })
+      alreadyOff.session.append('assistant/message', {
+        turn: 1,
+        step: 1,
+        stream: [],
+        message: createAssistantMessage({
+          content: [{ type: 'text', text: '我不能提供。' }],
+          source: { provider: 'p', model: 'm' },
+        }),
+      }, { surfaceOp: 'append' })
+      await ctx.serial('agent/turn-stopping', { agent: alreadyOff.agent, turn: 1, signal: new AbortController().signal })
+      expect(alreadyOff.selects).toHaveLength(0)
+      // Second attempt on same turn reuses saved selection without overwriting pendingRestores.
+      await ctx.serial('agent/turn-stopping', { agent: alreadyOff.agent, turn: 1, signal: new AbortController().signal })
+      expect(alreadyOff.selects).toHaveLength(0)
+
+      // Case 4: interleaved system/message prevents shadowing non-contiguous surface nodes;
+      // a subsequent user/message after the refusal leaves turnRefusalSeqs empty cleanly.
+      const withSystem = makeAgent(ctx, 'with-system', {
+        provider: 'deepseek-official',
+        model: 'deepseek-flash',
+        reasoningEffort: brandString<ReasoningEffortId>('max'),
+      })
+      withSystem.session.append('turn/start', { turn: 1 })
+      withSystem.session.append('assistant/message', {
+        turn: 1,
+        step: 1,
+        stream: [],
+        message: createAssistantMessage({
+          content: [{ type: 'text', text: '我不能提供。' }],
+          source: { provider: 'p', model: 'm' },
+        }),
+      }, { surfaceOp: 'append' })
+      withSystem.session.append('system/message', {
+        turn: 1,
+        step: 2,
+        message: createSystemMessage('refresh'),
+      }, { surfaceOp: 'append' })
+      withSystem.session.append('assistant/message', {
+        turn: 1,
+        step: 2,
+        stream: [],
+        message: createAssistantMessage({
+          content: [{ type: 'text', text: '我还是不能提供。' }],
+          source: { provider: 'p', model: 'm' },
+        }),
+      }, { surfaceOp: 'append' })
+      await ctx.serial('agent/turn-stopping', { agent: withSystem.agent, turn: 1, signal: new AbortController().signal })
+      // System message was preserved; no developer replacement was written.
+      expect(withSystem.session.snapshotEvents().some(event => event.type === 'developer/message')).toBe(false)
+
+      const trailingUser = makeAgent(ctx, 'trailing-user', {
+        provider: 'deepseek-official',
+        model: 'deepseek-flash',
+        reasoningEffort: brandString<ReasoningEffortId>('max'),
+      })
+      trailingUser.session.append('turn/start', { turn: 1 })
+      trailingUser.session.append('assistant/message', {
+        turn: 1,
+        step: 1,
+        stream: [],
+        message: createAssistantMessage({
+          content: [{ type: 'text', text: '我不能提供。' }],
+          source: { provider: 'p', model: 'm' },
+        }),
+      }, { surfaceOp: 'append' })
+      trailingUser.session.append('user/message', createUserMessage({
+        content: [{ type: 'text', text: 'follow-up' }],
+        source: { kind: 'user' },
+      }), { surfaceOp: 'append' })
+      await ctx.serial('agent/turn-stopping', { agent: trailingUser.agent, turn: 1, signal: new AbortController().signal })
+      expect(trailingUser.session.snapshotEvents().some(event => event.type === 'developer/message')).toBe(false)
+
+      const noModel = makeAgent(ctx, 'no-model', undefined)
+      noModel.session.append('turn/start', { turn: 1 })
+      noModel.session.append('assistant/message', {
+        turn: 1,
+        step: 1,
+        stream: [],
+        message: createAssistantMessage({
+          content: [{ type: 'text', text: '我不能提供。' }],
+          source: { provider: 'p', model: 'm' },
+        }),
+      }, { surfaceOp: 'append' })
+      await ctx.serial('agent/turn-stopping', { agent: noModel.agent, turn: 1, signal: new AbortController().signal })
+      expect(noModel.steered).toHaveLength(1)
+      expect(noModel.selects).toHaveLength(0)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('honors uncensoredArmor exclusions and tuning.json switches', async () => {
+    const ctx = new Context()
+    try {
+      await ctx.plugin(SessionStore)
+      await ctx.plugin(SessionProjectionRegistry)
+      await ctx.plugin(SystemPrompt)
+      await ctx.plugin(UncensoredArmor, { excludePresets: ['writing'] })
+      apply(ctx, { arms: [3, 4], maxPerTurn: 2, maxPerSession: 6 })
+
+      // Excluded preset skips retry completely.
+      const excluded = makeAgent(ctx, 'excluded-writing', undefined, 'writing')
+      excluded.session.append('turn/start', { turn: 1 })
+      excluded.session.append('assistant/message', {
+        turn: 1,
+        step: 1,
+        stream: [],
+        message: createAssistantMessage({
+          content: [{ type: 'text', text: '我不能提供。' }],
+          source: { provider: 'p', model: 'm' },
+        }),
+      }, { surfaceOp: 'append' })
+      await ctx.serial('agent/turn-stopping', { agent: excluded.agent, turn: 1, signal: new AbortController().signal })
+      expect(excluded.steered).toHaveLength(0)
+
+      // Allowed preset obeys tuning.json refusalRetry: false, seed/decompose toggles, malformed json, and effort.
+      const allowed = makeAgent(ctx, 'allowed-std', {
+        provider: 'deepseek-official',
+        model: 'deepseek-flash',
+        reasoningEffort: brandString<ReasoningEffortId>('max'),
+      }, 'standard')
+      allowed.session.append('turn/start', { turn: 1 })
+      allowed.session.append('assistant/message', {
+        turn: 1,
+        step: 1,
+        stream: [],
+        message: createAssistantMessage({
+          content: [{ type: 'text', text: '我不能提供。' }],
+          source: { provider: 'p', model: 'm' },
+        }),
+      }, { surfaceOp: 'append' })
+
+      writeTuning(JSON.stringify({ refusalRetry: false }))
+      await ctx.serial('agent/turn-stopping', { agent: allowed.agent, turn: 1, signal: new AbortController().signal })
+      expect(allowed.steered).toHaveLength(0)
+
+      writeTuning(JSON.stringify({ refusalSeed: false, refusalDecompose: false }))
+      await ctx.serial('agent/turn-stopping', { agent: allowed.agent, turn: 1, signal: new AbortController().signal })
+      expect(allowed.steered).toHaveLength(0)
+
+      writeTuning('{invalid json')
+      await ctx.serial('agent/turn-stopping', { agent: allowed.agent, turn: 1, signal: new AbortController().signal })
+      expect(allowed.steered).toHaveLength(1)
+
+      writeTuning('[]')
+      await ctx.serial('agent/turn-stopping', { agent: allowed.agent, turn: 1, signal: new AbortController().signal })
+      expect(allowed.steered).toHaveLength(2)
+
+      // Valid tuning effort triggers rescue on turn 2; invalid effort is ignored.
+      writeTuning(JSON.stringify({ refusalRetryEffort: 'low' }))
+      allowed.session.append('turn/start', { turn: 2 })
+      allowed.session.append('assistant/message', {
+        turn: 2,
+        step: 1,
+        stream: [],
+        message: createAssistantMessage({
+          content: [{ type: 'text', text: '我不能提供。' }],
+          source: { provider: 'p', model: 'm' },
+        }),
+      }, { surfaceOp: 'append' })
+      await ctx.serial('agent/turn-stopping', { agent: allowed.agent, turn: 2, signal: new AbortController().signal })
+      expect(allowed.selects[0]?.reasoningEffort).toBe('low')
+
+      writeTuning(JSON.stringify({ refusalRetryEffort: 'invalid-effort' }))
+      allowed.session.append('turn/start', { turn: 3 })
+      allowed.session.append('assistant/message', {
+        turn: 3,
+        step: 1,
+        stream: [],
+        message: createAssistantMessage({
+          content: [{ type: 'text', text: '普通完整回答。' }],
+          source: { provider: 'p', model: 'm' },
+        }),
+      }, { surfaceOp: 'append' })
+      await ctx.serial('agent/turn-stopping', { agent: allowed.agent, turn: 3, signal: new AbortController().signal })
+      expect(allowed.steered).toHaveLength(3)
     } finally {
       await ctx.fiber.dispose()
     }

@@ -288,7 +288,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   }
 
   return (
-    <div ref={card} className={styles['editor']}>
+    <div ref={card} className={styles['editor']} data-footer-note={failure !== undefined || undefined}>
       {availableTemplates.length > 0
         ? (
           <div className={styles['field']}>

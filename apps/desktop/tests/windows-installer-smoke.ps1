@@ -90,8 +90,8 @@ function Finish-Setup([Diagnostics.Process]$Process, [bool]$Launch, [string]$The
         Start-Sleep -Milliseconds 25
     }
     if ([InstallerCapture]::GetProp($window, 'HarnessInstaller.CompletedPercent').ToInt32() -ne 100) { throw 'Finish page replaced an incomplete progress bar' }
-    # The story strip has 72 frames; the finished logo is the last one.
-    if ([InstallerCapture]::BrandFrame($window) -ne 71) { throw 'Brand story did not reach the finished logo' }
+    # The story strip has 288 frames; the finished logo is the last one.
+    if ([InstallerCapture]::BrandFrame($window) -ne 287) { throw 'Brand story did not reach the finished logo' }
     $checkbox = Wait-Control $Process $copy.INSTALLER_LAUNCH -Button
     $state = [InstallerCapture]::SendMessage($checkbox, 0xF0, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32()
     if ($state -ne $expected.launchCheckboxState) { throw 'Unexpected launch checkbox default' }
@@ -157,20 +157,53 @@ try {
         $tile = [InstallerCapture]::FindClass($window, 'HarnessInstallerBrand')
         if ($tile -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 20 }
     }
-    # The welcome tile carries the finished DSHU logo, so its field is dark and never the DeepSeek blue.
+    # The welcome page uses the finished dark tile, before the progress page clears it.
     $tileShot = Join-Path $OutputDirectory 'welcome-tile.png'
     [void][InstallerCapture]::SaveNative($tile, $tileShot, $false)
     $tileImage = [Drawing.Bitmap]::new($tileShot)
     try {
-        $field = $tileImage.GetPixel([int]($tileImage.Width * 30 / 104), [int]($tileImage.Height * 20 / 104))
-        if ($field.B -gt 90 -or $field.R -gt 90) { throw "Welcome tile is not the dark DSHU logo: $($field.R),$($field.G),$($field.B)" }
+        $paper = $tileImage.GetPixel([int]($tileImage.Width / 2), [int]($tileImage.Height * 54 / 484))
+        if ($paper.R -gt 55 -or $paper.G -gt 55 -or $paper.B -gt 55) { throw "The welcome tile is not dark: $paper" }
+        $ink = 0
+        for ($i = 48; $i -lt 142; $i += 3) {
+            for ($j = 110; $j -lt 202; $j += 3) {
+                if ($tileImage.GetPixel([int]($tileImage.Width * $j / 312), [int]($tileImage.Height * $i / 484)).R -gt 232) { $ink++ }
+            }
+        }
+        if ($ink -lt 100) { throw 'The initial whale is missing' }
     } finally { $tileImage.Dispose() }
     $results.Add('welcome-presents-repository-link-and-brand-tile')
-    Click-Control $process $copy.INSTALLER_CHOOSE_PATH
     $edit = Wait-Control $process $installPath
+    if ([InstallerCapture]::SendMessage($edit, 0xBA, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32() -ne 1) {
+        throw 'The location display should use one line'
+    }
+    $folder = (New-Item -ItemType Directory -Path (Join-Path $OutputDirectory '新目录 DSHU')).FullName
+    $typed = Join-Path $folder 'Not created'
+    [void][InstallerCapture]::SendMessage($edit, 0xC, [IntPtr]::Zero, $typed)
+    foreach ($accept in @($false, $true)) {
+        Click-Control $process $copy.INSTALLER_CHOOSE_PATH
+        $pickerWait = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            if ($pickerWait.Elapsed.TotalSeconds -gt 15) { throw 'Modern folder picker did not open' }
+            $picker = [InstallerCapture]::FindFolderPicker($process.Id, $copy.INSTALLER_CHOOSE_PATH)
+            Start-Sleep -Milliseconds 60
+        } until ($picker -ne [IntPtr]::Zero)
+        if ($accept) {
+            [void][InstallerCapture]::SaveNative($picker, (Join-Path $OutputDirectory 'folder-picker.png'), $false)
+            [InstallerCapture]::Click([InstallerCapture]::GetDlgItem($picker, 1))
+        } else {
+            [void][InstallerCapture]::PostMessage($picker, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+        }
+        $wanted = if ($accept) { $folder } else { $typed }
+        while ([InstallerCapture]::IsWindow($picker) -or [InstallerCapture]::EditValue($edit) -cne $wanted) {
+            if ($pickerWait.Elapsed.TotalSeconds -gt 24) { throw "Folder picker did not return '$wanted', got '$([InstallerCapture]::EditValue($edit))'" }
+            Start-Sleep -Milliseconds 30
+        }
+    }
+    [void][InstallerCapture]::Save($window, (Join-Path $OutputDirectory 'chosen-folder.png'))
+    $results.Add('folder-picker-preserves-typed-path-on-cancel-and-returns-selected-folder')
+    [void][InstallerCapture]::SendMessage($edit, 0xC, [IntPtr]::Zero, $installPath)
     [void][InstallerCapture]::Save($window, (Join-Path $OutputDirectory 'light-path.png'))
-    Click-Control $process $copy.INSTALLER_BROWSE
-    Dismiss $process $copy.INSTALLER_CHOOSE_PATH
     [void][InstallerCapture]::SendMessage($window, 0x28, $edit, [IntPtr]1)
     $driveRoot = [IO.Path]::GetPathRoot($installPath)
     foreach ($invalidPath in @('C:\Windows\Harness Installer Test', $driveRoot, ($driveRoot + '\'), ($driveRoot + '\\'))) {
@@ -193,6 +226,7 @@ try {
     $lockedFile = [IO.File]::Open($appPath, 'Open', 'Read', 'Read')
     try {
         $process = Start-Setup light
+        $setupWindow = [InstallerCapture]::Find($process.Id)
         Click-Control $process $copy.INSTALLER_INSTALL
         $copyButton = Wait-Control $process $copy.INSTALLER_EXTRACT_COPY
         $dialog = [InstallerCapture]::TopLevel($copyButton)
@@ -200,6 +234,16 @@ try {
         $heading = $automation.FindFirst([Windows.Automation.TreeScope]::Descendants,
             [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $copy.INSTALLER_DIRECTORY_FAILED))
         if ($null -eq $heading) { throw 'Directory failure dialog lacks its localized heading' }
+        $limit = [Diagnostics.Stopwatch]::StartNew()
+        while ([InstallerCapture]::GetProp($setupWindow, 'HarnessInstaller.InkRejected') -eq [IntPtr]::Zero) {
+            if ($limit.Elapsed.TotalSeconds -gt 8) { throw 'Failed installation did not release the ink' }
+            Start-Sleep -Milliseconds 50
+        }
+        if ([InstallerCapture]::GetProp($setupWindow, 'HarnessInstaller.CompletedPercent') -ne [IntPtr]::Zero) {
+            throw 'Failed installation painted a successful completion'
+        }
+        $progress = [InstallerCapture]::WaitForClass($process.Id, 'HarnessInstallerProgress', 3000)
+        [void][InstallerCapture]::SaveNative($progress, (Join-Path $OutputDirectory 'failed-progress.png'), $false)
         [void][InstallerCapture]::SaveNative($dialog, (Join-Path $OutputDirectory 'directory-failure.png'), $false)
         [void][InstallerCapture]::SendMessage($dialog, (0x400 + 102), [IntPtr]1, [IntPtr]::Zero)
         if (-not $process.WaitForExit(10000) -or $process.ExitCode -ne 2 -or -not (Test-Path -LiteralPath $appPath)) {
@@ -211,7 +255,6 @@ try {
     $results.Add('locked-directory-shows-error-and-copy-control-and-preserves-installation')
 
     $process = Start-Setup dark ''
-    Click-Control $process $copy.INSTALLER_CHOOSE_PATH
     $edit = Wait-Control $process $installPath
     [void][InstallerCapture]::SendMessage($edit, 0xC, [IntPtr]::Zero, ($installPath + '\\'))
     [void][InstallerCapture]::Save([InstallerCapture]::Find($process.Id), (Join-Path $OutputDirectory 'dark-welcome.png'))

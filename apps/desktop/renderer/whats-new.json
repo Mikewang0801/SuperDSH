@@ -1,59 +1,59 @@
 {
-  "version": "2026.12.15.0",
+  "version": "2026.12.20.0",
   "repositoryUrl": "https://github.com/Mikewang0801/SuperDSH",
   "zh": {
-    "headline": "更新：卸载与安装界面 SuperDSH 品牌统一、Windows 图标刷新修复",
+    "headline": "更新：新增多模型工作流工作台、融合 DSH 0.3.0-rc.4 内核与电脑操作",
     "starLabel": "去 GitHub 点亮 Star",
     "dismissLabel": "知道了",
     "closeLabel": "关闭",
     "items": [
       {
-        "badge": "!!",
-        "title": "安装与卸载界面全量统一为 SuperDSH",
-        "description": "修复 Windows 安装器与卸载向导标题、确认弹窗、完成提示及重启状态窗仍残留上游产品名的问题，并将向导仓库链接指向 Mikewang0801/SuperDSH。"
+        "badge": "NEW",
+        "title": "侧边栏新增「工作流」多模型编排工作台",
+        "description": "全新内置 superdsh-workflow 插件，提供可视化 DAG 流程图、按步骤选模型、强制换模型交叉复核、人工审批与限次退回以及 YAML 导入导出；默认安全模拟预览，支持显式开启 SuperDSH 原生 Spawn 真实执行（带宿主委派深度上限、沙箱与审批边界校验、取消回收和工作区并发锁）。"
       },
       {
         "badge": "!!",
-        "title": "安装包与卸载程序 PE 元数据修正",
-        "description": "打包阶段同步改写 NSIS 安装包和卸载程序的 ProductName 与 FileDescription 为 SuperDSH，并显式指定 installerIcon 与 uninstallerIcon。"
+        "title": "同步 DeepSeek Harness 0.3.0-rc.4 内核与电脑操作",
+        "description": "融合上游 v2026.12.19.0 核心更新，默认开启电脑操作（Computer Use）与审批计时，补齐 macOS 电脑操作辅助组件、预览窗口拖拽优化，以及独立代理与目标保护正式功能。"
       },
       {
         "badge": "!!",
-        "title": "Windows 窗口图标、AppUserModelId 与缓存刷新",
-        "description": "为 Windows 主窗口显式传入应用图标并绑定 AppUserModelId，同时在安装和卸载结束时触发 SHChangeNotify 刷新系统与进程管理器的图标缓存。"
+        "title": "融合 dsh-purge 1.8.16、REA 7.2.0 与 Seep 345 篇逆向参考库",
+        "description": "升级中文拒答识别、末臂救援与逆向分析工具链，完整保留 SuperDSH 七大模式、Kettu 风格 Token 看板、8 大自定义 API 模板、零密钥语音交互与社区插件市场。"
       },
       {
-        "badge": "!!",
-        "title": "自动更新与 7 模式体验继承",
-        "description": "完整保留 v2026.12.14.0 的 Windows 自动更新版本号修复、代理穿透豁免、7 模式一致配色与自定义 API 模板测试连通。"
+        "badge": "FIX",
+        "title": "多平台修复与 SuperDSH 新版蓝青欢迎页",
+        "description": "合入个人资料 403 余额兜底与多币种优先、Linux 自定义标题栏与安装权限修复、历史预览防遮挡修复，并结合流墨动画重塑 SuperDSH 专属蓝青渐变徽标与字标首次欢迎页。"
       }
     ]
   },
   "en": {
-    "headline": "What’s New: SuperDSH Uninstaller Branding & Windows Icon Refresh",
+    "headline": "What's New: Multi-Model Workflow Workspace & DSH 0.3.0-rc.4 Kernel Fusion",
     "starLabel": "Star on GitHub",
     "dismissLabel": "Got it",
     "closeLabel": "Close",
     "items": [
       {
-        "badge": "!!",
-        "title": "Unified SuperDSH Installer & Uninstaller UI",
-        "description": "Replaces leftover upstream product names across all installer/uninstaller dialogs, headers, and restart prompts with SuperDSH and points repository links to Mikewang0801/SuperDSH."
+        "badge": "NEW",
+        "title": "Built-In Multi-Model Workflow Workspace",
+        "description": "Adds the superdsh-workflow plugin with a visual DAG canvas, per-step model selection, cross-model review constraints, human approval gates, bounded return loops, and YAML import/export. Defaults to safe simulated preview with explicit opt-in for native SuperDSH Spawn execution under sandbox, approval, depth, and workspace-lock guards."
       },
       {
         "badge": "!!",
-        "title": "Installer & Uninstaller PE Metadata Branding",
-        "description": "Rewrites NSIS setup and uninstaller ProductName and FileDescription version keys to SuperDSH and explicitly sets installerIcon and uninstallerIcon."
+        "title": "DeepSeek Harness 0.3.0-rc.4 Kernel & Computer Use",
+        "description": "Integrates upstream v2026.12.19.0 kernel upgrades including default-on Computer Use with approval timers, macOS Computer Use helper packaging fixes, preview window improvements, and graduated proxy and target protection."
       },
       {
         "badge": "!!",
-        "title": "Windows Icon, AppUserModelId & Cache Refresh",
-        "description": "Sets an explicit Windows BrowserWindow icon and AppUserModelId, and calls SHChangeNotify after install and uninstall to refresh cached shell and task-list icons."
+        "title": "dsh-purge 1.8.16, REA 7.2.0 & 345 Seep References",
+        "description": "Upgrades refusal detection and reverse-engineering references while keeping all SuperDSH 7 modes, Kettu-style usage dashboard, 8 custom API templates, browser-native voice tools, and community plugin marketplace."
       },
       {
-        "badge": "!!",
-        "title": "Includes v2026.12.14.0 Updater & Feature Fixes",
-        "description": "Retains the Windows auto-updater version fix, proxy LAN/loopback bypass, 7-mode parity, and custom API template connectivity testing."
+        "badge": "FIX",
+        "title": "Cross-Platform Fixes & SuperDSH Branded Welcome Scene",
+        "description": "Includes wallet balance 403 fallback and active-currency priority, Linux custom titlebar and package permission fixes, history preview overlap fixes, and a SuperDSH blue-cyan branded emblem and metallic wordmark on the new welcome scene."
       }
     ]
   }

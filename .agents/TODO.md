@@ -1,19 +1,50 @@
 # 下一版 TODO
 
-当前正式版为 [v2026.12.12.2](https://github.com/Water-Run/deepseek-harness-uncensored/releases/tag/v2026.12.12.2)。上版已完成项见[发布台账](requirements/2026-12-08-next-release-todo.md)、[发行说明](../发布稿/Release-2026.12.12.2.md)和[提交核查](../发布稿/提交核查-2026.12.12.0.md)。下一版范围已定稿，见[下一版范围定稿](requirements/2026-12-13-next-release-plan.md)与[下一版台账](requirements/2026-12-13-next-release-todo.md)。
+当前正式版为 [v2026.12.16.2](https://github.com/Water-Run/deepseek-harness-uncensored/releases/tag/v2026.12.16.2)。查看[发行说明](../发布稿/Release-2026.12.16.2.md)和[发布验收](requirements/2026-12-16-release-acceptance.md)。
 
-[12 月 14 日缺口清单](requirements/2026-12-14-release-gaps.md)区分已实现功能、候选开发项与实包验收。新增的单页导引已接入。内核候选版本是否改为 `rc.2` 待定。
+[开发交接](HANDOFF.md) · [项目资料索引](requirements/README.md) · [历史发行说明](../发布稿/README.md)
 
-## 12 月 13 日原定范围
+## 下一版（2026.12.19.0 候选）
 
-- **新安装器与卸载器**：此前暂存于 `next/installer-ui` 的实现已恢复至 `main`（保留 `#48` Kuna 文件检查与 `8882036e13` 版本比较修正），分支已收束为本地与远端仅存 `main`；待完成本版真包 `verify:desktop-sandbox`、安装／升级／卸载实机矩阵与 8 语言视觉抽检。
+- [x] 将 DSH 内核从 `0.3.0-rc.2` 正向逐条更新至 `0.3.0-rc.4`，补齐[内核适配记录](../kernel/README.md)与 `kernel/0.3.0-rc.4/` 取舍/验收记录。
+- [x] 将内置 REA 升级至 `7.2.0`（288 工具），重做 7.2.0 补丁并固定 Frida `17.23.2`（`17.31.1` 复现 Windows `EBUSY`），实测 Frida/Kuna 与逆向预设主动调用。
+- [x] 强化逆向预设对 Seep 参考文本（345 篇）与 `kb_read` 长文续读的主动调用引导并完成真实模型验证；Seep 只作为文本参考层，不内嵌上游工作台。
+- [x] [dsh-purge Community 版本跟进](requirements/dsh-purge-release-review.md)至 `v1.8.16`：原生补齐四臂重试、影子六态、无工具历史末臂清面 Off 纯文本救援、会话日志自动排除、preset 白名单、探针原子回显与只读 `scripts/purge-doctor.mjs`，保持开箱即用不引入独立设置面板。
+- [ ] 完成 `2026.12.19.0` Windows x64 安装包沙盒/真机验收及后续跨平台（macOS arm64、Linux x64/arm64）全平台打包验收后，按用户授权发布。
+
+范围依据见[下一版范围记录](requirements/2026-12-17-next-release-scope.md)。
+
+## Future
+
+- [ ] [Android 版](requirements/2026-12-16-next-release-gaps.md#android-产品定位)（[#53](https://github.com/Water-Run/deepseek-harness-uncensored/issues/53)）需要大量开发，列为 Future，不列入下一版。既有方案涵盖交互式终端、PRoot Fedora、手机与键盘平板适配；Clash 位于 Android 端，仅为内置 Linux 提供网络出口。
+
+## 2026.12.16.2 已交付
+
+- [x] 合入 #58，补上两个架构的 DEB 升级目录修复、RPM 图标校验和普通账户验收脚本。
+- [x] 修正 #59 会话轮次预览方向，补充悬停和键盘聚焦的浏览器回归。
+- [x] REA 从 7.0.0 升至 7.1.0，工具目录由 274 项更新为 285 项。
+- [x] 同步 [dsh-purge Community 1.8.8](requirements/2026-12-16-next-release-gaps.md#dsh-purge-community-188)，适配项目文档识别与打包校验。
+- [x] 核对 [2026.12.16.1 五个候选包](requirements/2026-12-16-next-release-gaps.md#候选包记录)、起始过渡、安装路径、导引与 README 实录。
+- [x] 核对 [2026.12.16.2 五包验收](requirements/2026-12-16-candidate-acceptance.md)，包括随包模块、真实模型、项目文档和安装升级。
+- [x] 核对 GitHub Latest、五个安装包与四个更新索引。
+
+## 后续验证
+
+- [ ] 核对上游 GitHub 审批和 Issue 策略测试在本仓的适用范围。15 项失败涉及缺失的 `issue-policy.yml`、`issue-lifecycle.yml` 及旧发布机器人接口。调整前先核实工作流触发条件和权限。
+- [ ] 跟进 5 项在上版和本版均失败的 SDK 快照。
+
+## 2026.12.15.4 已交付
+
+[候选版清单](requirements/2026-12-15-release-gaps.md)及[交互版](requirements/2026-12-15-release-gaps.html)记录 `2026.12.15.3` 的验收进度。
+
+- Windows 安装器、卸载器和首次导引已完成沙盒验证，包含开始菜单卸载、保留会话重装、同版本修复和跨版本升级。
 - **摘掉所有剩余「实验性」标记**：**独立代理**与**目标保护**已转正，保持默认关闭。[验收与范围](requirements/2026-12-13-next-release-todo.md)记录覆盖限制。
-- **`dsh-purge` 核心升级至 `v1.7.33`**：审计 `v1.7.26...v1.7.33` 改动（含 0.3.0 提示词适配检查、新工具／可选补丁与补丁 `#18` 判定），同步锁文件、元数据、夹具与回归验证。
-- **内核升级至 DeepSeek Harness `0.3.0-rc.1`**：按[内核跟进策略](requirements/2026-12-01-kernel-tracking-policy.md)拉取并分诊 `dsh-v0.3.0-rc.1`（领先 `0.2.3-alpha.4` 共 765 提交），重点排查上游实验性 `client-ui-sidechat`（`/side`）与 DSHU 旁问 `/side` 冲突及会话格式／SDK 变更。
+- **`dsh-purge` 核心升级至 `v1.7.33`**：已完成，正文未变，只同步版本 pin、锁文件、来源注释、README 与夹具；审计与验证见[差异审计](requirements/2026-12-15-purge-v1.7.33.md)。
+- DeepSeek Harness `0.3.0-rc.2` 已按项适配。619 条非合并提交中采用 238 条，跳过 381 条。详见[核查清单](../kernel/0.3.0-rc.2/review.md)和[验收记录](../kernel/0.3.0-rc.2/integration.md)。
 
 ## 发布后跟进
 
-- 逐平台复验上一正式版通过公开更新通道发现、下载和安装 `v2026.12.12.2`。回复 `#29` 的 Seep 下半交付，跟进 `#48`、`#50` 的验证结果。
+- 跟进 macOS 与 Linux 旧客户端通过公开通道升级到当前正式版，核对用户资料保留。回复 `#29` 的 Seep 下半交付，跟进 `#48`、`#50` 的验证结果。
 - 评估 Windows 自定义长安装路径下 Git 的目录长度限制。默认安装路径已通过实际快照和文件差异检查。其他暂缓项见[下一版台账第六节](requirements/2026-12-13-next-release-todo.md#六范围外本版不承诺)与[上版台账第十三节](requirements/2026-12-08-next-release-todo.md#十三范围外本版不做防止被当成已交付)。
 
 ## 长期项
@@ -31,13 +62,8 @@
 - [ ] **依赖许可证审计**（16.07）：Windows 实包含 920 个 npm 包与 23 份补充声明，931 个声明文件摘要一致；已补入 Frida 及其内嵌组件、Fontkit 解码器与 Unicode 数据、dfa 内嵌解析器与代理认证原始实现的许可，按实包复算为 35 份声明，仍有 6 项待核查。新包分发、剩余署名及对应源码范围待验收。[明细](requirements/2026-11-03-dependency-notices.md)
 - [ ] **保护审计与各功能联动**（05.06、09.09–09.11、10.05）：默认关闭，普通调试入口不隐式受保护。SSH 匹配 UUID 与原生 PostgreSQL/MySQL 资源关联已交付，双平台回归、Session 重放与实包检查通过。剩余独立 Worker 部署、数据库物理身份、入站、其他协议与最终装配。[文件回执](requirements/2026-11-17-ssh-resource-receipts.md) · [数据库关联](requirements/2026-11-17-database-resource-bindings.md)
 
-### 后续版本（4 项）
+### 后续版本（3 项）
 
-- [ ] **Android＋PRoot Fedora**。
 - [ ] **全新独立安装器**；当前继续维护现有 DSHU NSIS 安装器。[计划](requirements/desktop-installer-plan.md)
-- [ ] **PTC Python 运行时**（[交接记录](HANDOFF.md#下一正式版)列为仍未交付）。
-- [ ] **个性化推荐**（[交接记录](HANDOFF.md#下一正式版)列为仍未交付）。
-
-## 后续顺序
-
-按[下一版范围定稿](requirements/2026-12-13-next-release-plan.md)顺序推进：内核 `0.3.0-rc.1` 候选清点与升级 → `dsh-purge v1.7.33` 升级与 0.3.0 适配 → 新安装／卸载器实机与 Windows Sandbox 验收及全平台发版，同时并行跟进 `v2026.12.12.2` 公开更新通道与 `#29`/`#48`/`#50`。可选保护保持默认关闭。仅 main、中文提交并推送，不使用 Computer Use。
+- [ ] **PTC Python 运行时**（[交接记录](HANDOFF.md#202612154-正式版)列为仍未交付）。
+- [ ] **个性化推荐**（[交接记录](HANDOFF.md#202612154-正式版)列为仍未交付）。

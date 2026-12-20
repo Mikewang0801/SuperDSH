@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { allowAllAccess, bindSnapshotSelector, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import { Context } from '@deepseek-ai/cordis'
@@ -32,6 +32,8 @@ const WELCOME_NOTICE_COPY = {
 
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   document.getElementById('root')?.remove()
 })
 
@@ -61,7 +63,9 @@ function mount(
   version?: string,
   mutateImpl: () => Promise<unknown> = () =>
     Promise.resolve(remoteAnswer(welcomeView({ [WELCOME_NOTICE_ACK_FIELD]: WELCOME_NOTICE_VERSION }, 1))),
+  desktop = false,
 ) {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
   const appRoot = document.createElement('div')
   appRoot.id = 'root'
   document.body.append(appRoot)
@@ -84,7 +88,7 @@ function mount(
     mirror,
     schemaService,
   )
-  const controller = new WelcomeNoticeStore(scope)
+  const controller = new WelcomeNoticeStore(scope, desktop ? scope : undefined)
   void mirror.load()
   const complete = vi.fn()
   const unusedHook = (() => { throw new Error('unused standard hook') }) as never
@@ -114,6 +118,7 @@ describe('WelcomeNotice', () => {
       body: 'Explore the Unknown, More Freely',
       continueLabel: 'Enter SuperDSH',
     })
+    expect(WELCOME_NOTICE_COPY.zh.continueLabel).toBe('开始')
     expect(en.welcomeBody).toBe(WELCOME_NOTICE_COPY.en.body)
     expect(zh.welcomeBody).toBe(WELCOME_NOTICE_COPY.zh.body)
   })
@@ -153,6 +158,21 @@ describe('WelcomeNotice', () => {
     })
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(h.complete).toHaveBeenCalledOnce()
+  })
+
+  it('records the desktop upgrade once and keeps Start available until activated', async () => {
+    vi.stubEnv('DSH_CLIENT_FORK_VERSION', '2026.12.15.2')
+    const h = mount(WELCOME_NOTICE_VERSION, async () => remoteAnswer(welcomeView({
+      [WELCOME_NOTICE_ACK_FIELD]: 'dshu/2026.12.15.2',
+    }, 1)), true)
+    const action = await screen.findByRole('button', { name: '开始' })
+    await waitFor(() => { expect(h.controller.store.getSnapshot().acknowledged).toBe(true) })
+    expect(h.complete).not.toHaveBeenCalled()
+    expect(action.hasAttribute('disabled')).toBe(false)
+    fireEvent.click(action)
+    await waitFor(() => { expect(h.complete).toHaveBeenCalledOnce() })
+    expect(h.mutate).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('keeps the sole action disabled while saving and reports a refused write', async () => {

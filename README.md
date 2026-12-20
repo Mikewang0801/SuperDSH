@@ -11,7 +11,7 @@
 [![仓库](https://img.shields.io/badge/SuperDSH-Mikewang0801-4F7CFF?style=flat-square&logo=github)](https://github.com/Mikewang0801/SuperDSH)
 [![发行版](https://img.shields.io/badge/多平台发行-Windows%20%7C%20macOS%20%7C%20Linux-2563EB?style=flat-square)](https://github.com/Mikewang0801/SuperDSH/releases)
 [![架构](https://img.shields.io/badge/架构-x64%20%7C%20arm64-334155?style=flat-square)](https://github.com/Mikewang0801/SuperDSH/actions/workflows/superdsh-release.yml)
-[![基线](https://img.shields.io/badge/基线-DSHU%202026.12.12.0%20%2F%20DSH%200.3.1-15803D?style=flat-square)](product.json)
+[![基线](https://img.shields.io/badge/基线-DSHU%202026.12.19.0%20%2F%20DSH%200.3.0--rc.4-15803D?style=flat-square)](product.json)
 [![许可](https://img.shields.io/badge/许可-GPL--3.0--or--later-A16207?style=flat-square)](LICENSE)
 
 [为什么选择 SuperDSH](#为什么选择-superdsh) | [独家八大增强](#superdsh-独家八大增强) | [七大专业模式](#一七大智能体模式矩阵) | [用量可视化](#二kettu-风格-token-用量统计看板) | [下载与打包](#多平台安装包下载与发布) | [架构设计](#插件化架构总览) | [内测反馈群](#内测交流与问题反馈) | [Star History](#star-history) | [致谢](#致谢与开源许可)
@@ -25,7 +25,7 @@
 不同于直接硬改核心源码的传统魔改分支，SuperDSH 坚持 **插件优先（Route A）** 工程哲学：品牌视觉、扩展模式、Kettu 风格统计看板、零密钥语音交互、社区插件市场与远程移动端桥接均以独立插件模块运行在 `plugins/` 目录，由核心打包脚本自动装配进 Web 与跨平台桌面安装器。
 
 > [!TIP]
-> 如果你正在寻找既完整保留 **dsh-purge 破甲体验、网安/逆向专项工具链（REA 7.0.0 + Kuna）、旁问/随问协作与跨对话记忆**，又补齐了 **七大模式、全局 Token 热力图、多服务商模板、全文搜索与语音交互** 的独立个人工作台，SuperDSH 就是开箱即用的终点站。
+> 如果你正在寻找既完整保留 **dsh-purge 1.8.16 破甲体验、电脑操作（Computer Use）、网安/逆向专项工具链（REA 7.2.0 + Seep 345 篇参考库 + Kuna）、旁问/随问协作与跨对话记忆**，又补齐了 **多模型工作流编排（模拟预览 + 原生 Spawn 真实执行）、七大模式、全局 Token 热力图、多服务商模板、全文搜索与语音交互** 的独立个人工作台，SuperDSH 就是开箱即用的终点站。
 
 ## 🎬 产品演示视频
 
@@ -37,7 +37,8 @@ https://github.com/user-attachments/assets/fb1b46cb-0cb3-4caf-999c-f75a5cc48c9c
 
 | 能力维度 | 原版 DeepSeek Harness | 上游 DSHU | **SuperDSH（本仓库）** |
 | --- | --- | --- | --- |
-| 对话与代码基座 | 基础工作区 | 内置 dsh-purge / 网安 / 逆向 / 写作 4 模式 | 完整继承 4 模式 + 新增 **深度研究 / 代码审查 / 纯对话**（共 7 模式） |
+| 对话与代码基座 | 基础工作区 | 内置 dsh-purge / 网安 / 逆向 / 写作 4 模式与 0.3.0-rc.4 电脑操作 | 完整融合 0.3.0-rc.4 电脑操作与 4 模式 + 新增 **深度研究 / 代码审查 / 纯对话**（共 7 模式） |
+| 多模型工作流编排 | 无 | 无 | **独立「工作流」可视化工作台**（DAG 流程图 / 强制换模型交叉复核 / 人工审批与限次退回 / 默认模拟预览 + 显式开启原生 Spawn 真实执行） |
 | 全局 Token 观测 | 单会话简要统计 | 底栏金额估算与窗口限额 | **Kettu 风格跨会话可视化看板**（2x2 KPI / 小时堆叠 / 圆环图 / 12 个月热力图 / JSON 与 CSV 导出） |
 | 第三方模型接入 | 手动逐项填写 | 基础模型配置面板 | **8 大常用 API 模板一键快填** + 目录服务商多维筛选 + 自动协议探测 |
 | 历史记录检索 | 滚动翻找 | 需手动开启实验检索 | **侧边栏开箱即用全文检索**（惰性 SQLite `first-search`，零启动阻塞） |
@@ -62,7 +63,7 @@ https://github.com/user-attachments/assets/fb1b46cb-0cb3-4caf-999c-f75a5cc48c9c
 | --- | --- | --- | --- |
 | **缺省（Default）** | DSHU 原生 | 完整读写文件、命令行、检索与子任务拆解 | 日常全栈开发、缺陷修复与自动化工程交付 |
 | **网安（Security）** | DSHU 原生 | 7 类实战手册 + `.security/` 案件记录 + 独立出口代理 | Web 渗透审计、漏洞复现、合规检查与加固验证 |
-| **逆向（Reverse）** | DSHU 原生 | 8 类逆向手册 + 内置 REA 7.0.0 与 Kuna 反编译器 | ELF / PE / Mach-O 二进制分析、协议逆向与固件解码 |
+| **逆向（Reverse）** | DSHU 原生 | 8 类逆向手册 + 内置 REA 7.2.0、Seep 345 篇参考库与 Kuna 反编译器 | ELF / PE / Mach-O 二进制分析、协议逆向与固件解码 |
 | **写作（Writing）** | DSHU 原生 | 7 类写作手册 + `story/` 设定集与文风卡，禁用终端工具 | 长篇小说、剧本续写、设定连续性校对 |
 | **深度研究（Research）** | **SuperDSH 新增** | 默认只读本地工作区 + 禁止改写代码 + 结构化综述引导 | 文献/技术调研、竞品对比与架构可行性报告 |
 | **代码审查（Review）** | **SuperDSH 新增** | 严格只读审查 + 禁止执行破坏性修改 + 隐患分级清单 | Pull Request 代码评审、安全隐患排查与重构评估 |

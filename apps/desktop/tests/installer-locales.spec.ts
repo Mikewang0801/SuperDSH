@@ -23,15 +23,24 @@ it('generates the two DSHU languages from the resources that select packaged lan
   expect(source).not.toContain('${LANG_JAPANESE}')
   expect(source).toContain('!ifdef LANG_SIMPCHINESE\n')
   expect(source.match(/^LangString INSTALLER_UPDATE_WAIT /gmu)).toHaveLength(2)
-  expect(source.match(/^LangString /gmu)).toHaveLength(114)
+  expect(source.match(/^LangString /gmu)).toHaveLength(118)
   expect(source).toContain('LangString INSTALLER_DOWNGRADE ${LANG_ENGLISH}')
   expect(source).toContain('LangString INSTALLER_VERSION_UNKNOWN ${LANG_SIMPCHINESE}')
   expect(source).toContain('LangString INSTALLER_PRODUCT_TITLE ${LANG_ENGLISH} "SuperDSH"')
   expect(source).toContain('LangString INSTALLER_UNINSTALL_TITLE ${LANG_SIMPCHINESE} "卸载 SuperDSH"')
   expect(source).toContain('LangString UNINSTALLER_PRODUCT ${LANG_SIMPCHINESE} "SuperDSH"')
+  expect(source).toContain('LangString INSTALLER_WELCOME ${LANG_SIMPCHINESE} "安装 SuperDSH"')
   expect(source).toContain('LangString INSTALLER_IDENTITY ${LANG_SIMPCHINESE} "SuperDSH 独立安装，可与官方版 DeepSeek Harness 并存"')
+  expect(source).toContain('\\卸载 ${PRODUCT_NAME}.lnk"')
+  expect(source).toContain('\\Uninstall ${PRODUCT_NAME}.lnk"')
   const chinese = locales.filter(locale => locale.id === 'zh_CN')
   expect(renderInstallerStrings(chinese)).not.toContain('${LANG_ENGLISH}')
+})
+
+it('rejects a translated shortcut label that would leave the application group', () => {
+  const locales = readInstallerLocales()
+  locales[0]!.uninstaller.confirmPrimary = '../another folder'
+  expect(() => renderInstallerStrings(locales)).toThrow('Invalid uninstaller shortcut label')
 })
 
 it.each(['en_US', 'zh_CN'])('rejects a missing %s configuration', (id) => {

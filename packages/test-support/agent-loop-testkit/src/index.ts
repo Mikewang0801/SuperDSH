@@ -15,7 +15,6 @@ import type { SessionHeader, SessionId, UserMessage } from '@deepseek-ai/dsh-ses
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import type { Config as SystemPromptConfig } from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
@@ -28,8 +27,10 @@ export { provideWorkingDirectoryFixture } from './working-directory-fixture.ts'
 export { detachedSession, restoredSession, prepareMemorySession, publishMemorySession, forkMemorySession } from './memory-session.ts'
 export type { MemoryLogOptions } from './memory-session.ts'
 export { MemorySessionDataService } from './session-data.ts'
-export type { DecodedSessionLog } from './session-data.ts'
-export { createLiveSession, createUnpublishedSession, prepareStoredSession, replaySessionFixture } from './session-fixtures.ts'
+export type { DecodedSessionLog, ReplayDecodedLogOptions } from './session-data.ts'
+export { checkpointRowsOf, restoreCheckpoint } from './session-checkpoint.ts'
+export type { CheckpointRows, RestoredCheckpoint } from './session-checkpoint.ts'
+export { createDetachedSession, createLiveSession, createUnpublishedSession, prepareStoredSession, replaySessionFixture } from './session-fixtures.ts'
 export type { LiveSessionOptions, PrepareStoredSessionOptions, ReplaySessionFixtureOptions, UnpublishedSessionOptions } from './session-fixtures.ts'
 
 interface DriverInbox extends Inbox {
@@ -61,7 +62,7 @@ export interface AgentLoopTestDependenciesOptions {
   /** Mount the real directory owner and a local filesystem for directory-aware tests. */
   readonly workingDirectory?: boolean
   /** Configuration for the system-prompt registry. */
-  readonly systemPrompt?: SystemPromptConfig
+  readonly systemPrompt?: NonNullable<Parameters<typeof SystemPrompt.Config>[0]>
   /** Configuration for the tool registry. */
   readonly tools?: { mode?: 'native' | 'ptc'; maxParallelSubCalls?: number }
 }

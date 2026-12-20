@@ -101,10 +101,17 @@ Var dshRecoveryStopped
   StrCpy $dshFinalDirectory $INSTDIR
   System::Call 'ole32::CoCreateGuid(g .r0) i .r1'
   ${If} $1 != 0
+    !ifmacrodef customInstallerStageFailed
+      !insertmacro customInstallerStageFailed
+    !endif
     SetErrorLevel 2
     Quit
   ${EndIf}
   StrCpy $dshNewDirectory "$INSTDIR.new-$0"
+  !ifmacrodef customStageWelcome
+    Var /GLOBAL dshWelcomeId
+    StrCpy $dshWelcomeId $0
+  !endif
   StrCpy $dshOldDirectory "$INSTDIR.old-$0"
   StrCpy $dshOldMoved ""
   StrCpy $dshNewMoved ""
@@ -114,6 +121,9 @@ Var dshRecoveryStopped
   ClearErrors
   CreateDirectory $dshNewDirectory
   ${If} ${Errors}
+    !ifmacrodef customInstallerStageFailed
+      !insertmacro customInstallerStageFailed
+    !endif
     SetErrorLevel 2
     Quit
   ${EndIf}
@@ -121,6 +131,9 @@ Var dshRecoveryStopped
   StrCpy $INSTDIR $dshNewDirectory
   SetOutPath $INSTDIR
   !insertmacro installApplicationFiles
+  !ifmacrodef customStageWelcome
+    !insertmacro customStageWelcome $dshWelcomeId
+  !endif
   File /oname=nsis-installer-COPYING.txt "${DSH_NSIS_COPYING}"
   File "${DSH_STDUTILS_SOURCE}"
   File "${DSH_UAC_LICENSE}"

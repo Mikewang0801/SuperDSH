@@ -6,11 +6,23 @@ import type { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { list } from 'tar'
 
+/** Packaged programs that must retain their execute bits. */
+export const LINUX_LAUNCHERS: ReadonlySet<string> = new Set(['deepseek-harness-uncensored', 'resources/runtime/cli/bin/dsh-uncensored'])
+
 /** Application files every Linux package must carry, relative to the application directory. */
-export const LINUX_APPLICATION_FILES = ['deepseek-harness-uncensored', 'resources/app.asar', 'resources/runtime/cli/bin/dsh-uncensored'] as const
+export const LINUX_APPLICATION_FILES = [...LINUX_LAUNCHERS, 'resources/app.asar', 'resources/tray.png'] as const
 
 /** Install directory the packaged application occupies inside a Linux system package. */
 export const LINUX_APPLICATION_DIRECTORY = 'opt/DeepSeek Harness Uncensored'
+
+/** Icon sizes the Linux desktop entry and hicolor theme must provide. */
+export const LINUX_ICON_SIZES = [16, 24, 32, 48, 64, 128, 256, 512] as const
+
+/** Desktop entry and hicolor icons that desktop shells must be able to read. */
+export const LINUX_PACKAGE_METADATA_FILES = [
+  'usr/share/applications/deepseek-harness-uncensored.desktop',
+  ...LINUX_ICON_SIZES.map(size => `usr/share/icons/hicolor/${size}x${size}/apps/deepseek-harness-uncensored.png`),
+] as const
 
 interface PortableFingerprint {
   readonly path: string
@@ -19,20 +31,42 @@ interface PortableFingerprint {
   readonly executable: boolean
 }
 
+interface LinuxArchiveEntry {
+  readonly path: string
+  readonly type: string
+  readonly mode: number
+}
+
+function assertReadableEntry(label: string, entry: LinuxArchiveEntry): void {
+  if (entry.type === 'Directory') {
+    if ((entry.mode & 0o005) !== 0o005) {
+      throw new Error(`${label}: directory is not readable by other users: ${entry.path}`)
+    }
+    return
+  }
+  if (entry.type !== 'File') return
+  if ((entry.mode & 0o004) === 0) {
+    throw new Error(`${label}: file is not readable by other users: ${entry.path}`)
+  }
+}
+
 /**
- * Read the executable, ASAR and CLI launcher's bytes and file modes from a Linux application payload.
+ * Read the launchers, ASAR and tray icon from a Linux application payload.
  * @param source - Tar or gzip stream owned by the verifier.
  * @param label - Artifact description used in diagnostics.
  * @param applicationPrefix - Required application directory followed by a slash, or undefined for one portable root.
+ * @param metadataPaths - System package paths that must be present and readable.
  * @returns Verified file fingerprints relative to the archive's application directory.
  */
 export async function readLinuxArchiveFiles(
-  source: Readable, label: string, applicationPrefix?: string,
+  source: Readable, label: string, applicationPrefix?: string, metadataPaths: readonly string[] = [],
 ): Promise<readonly PortableFingerprint[]> {
   const expected = new Set<string>(LINUX_APPLICATION_FILES)
+  const archiveEntries: LinuxArchiveEntry[] = []
   const records: { root: string; path: string; type: string; size: number; bytes: number; sha256: string; executable: boolean }[] = []
   await pipeline(source, list({ strict: true, onReadEntry(entry) {
     const name = entry.path.replace(/^\.\//u, '')
+    archiveEntries.push({ path: name.replace(/\/+$/u, ''), type: entry.type, mode: entry.mode ?? 0 })
     const prefix = applicationPrefix ?? name.slice(0, name.indexOf('/') + 1)
     if (prefix === '' || !name.startsWith(prefix)) return
     const path = name.slice(prefix.length)
@@ -55,8 +89,40 @@ export async function readLinuxArchiveFiles(
     if (record.type !== 'File' || record.bytes === 0 || record.bytes !== record.size || record.sha256 === '') {
       throw new Error(`${label}: invalid file ${record.path}`)
     }
-    if (record.path !== 'resources/app.asar' && !record.executable) {
+    if (LINUX_LAUNCHERS.has(record.path) && !record.executable) {
       throw new Error(`${label}: executable permission missing for ${record.path}`)
+    }
+  }
+  for (const entry of archiveEntries) {
+    if (entry.path !== root && !entry.path.startsWith(`${root}/`) && !root.startsWith(`${entry.path}/`)) continue
+    assertReadableEntry(label, entry)
+    if (entry.type !== 'File') continue
+    const relative = entry.path === root ? '' : entry.path.slice(root.length + 1)
+    if (LINUX_LAUNCHERS.has(relative) && (entry.mode & 0o001) === 0) {
+      throw new Error(`${label}: executable permission missing for ${relative}`)
+    }
+  }
+  if (metadataPaths.length > 0) {
+    const metadataFiles = new Set(metadataPaths.map(path => path.replace(/^\.\//u, '').replace(/\/+$/u, '')))
+    const metadataDirectories = new Set<string>()
+    for (const path of metadataFiles) {
+      const parts = path.split('/')
+      for (let index = 1; index < parts.length; index += 1) metadataDirectories.add(parts.slice(0, index).join('/'))
+    }
+    const found = new Set<string>()
+    for (const entry of archiveEntries) {
+      if (metadataFiles.has(entry.path)) {
+        if (entry.type !== 'File') throw new Error(`${label}: metadata is not a file: ${entry.path}`)
+        assertReadableEntry(label, entry)
+        found.add(entry.path)
+      }
+      if (metadataDirectories.has(entry.path)) {
+        if (entry.type !== 'Directory') throw new Error(`${label}: metadata parent is not a directory: ${entry.path}`)
+        assertReadableEntry(label, entry)
+      }
+    }
+    for (const path of metadataFiles) {
+      if (!found.has(path)) throw new Error(`${label}: required metadata file missing: ${path}`)
     }
   }
   return records.map(({ path, bytes, sha256, executable }) => ({ path, bytes, sha256, executable }))
@@ -87,7 +153,7 @@ export async function compareLinuxArchiveFiles(files: readonly PortableFingerpri
 }
 
 /**
- * Verify the final portable archive contains the same executable, ASAR and CLI launcher as the assembled application.
+ * Verify the final portable archive contains the same launchers, ASAR and tray icon as the assembled application.
  * @param archive - Final Linux portable archive.
  * @param application - Assembled application directory used by the packager.
  * @returns Completion after the critical files match.

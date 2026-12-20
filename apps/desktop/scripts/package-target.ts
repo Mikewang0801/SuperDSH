@@ -1,4 +1,5 @@
 /** Build one release target with matching Electron and dsh architecture. */
+import { nativeBuildEnvironment } from './native-package-builds.mjs'
 import { displayProductVersion, parseCalendarVersion } from '@deepseek-ai/dsh-product-version/bootstrap'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -369,6 +370,8 @@ export async function resolveRequestedBuildVersion(
 async function main(): Promise<void> {
   const invocation = parseDesktopPackageInvocation(process.argv.slice(2))
   const { target } = invocation
+  // Linux installs are owned by root; generated files must not inherit a restrictive caller umask.
+  if (target.platform === 'linux') process.umask(0o022)
   const engineVersion = readPreparedEngineVersion(APP_ROOT)
   if (invocation.skipNotarization) {
     process.stdout.write('desktop package: skipping notarization and stapling; internal debugging only, not qualified for distribution or update publishing\n')
@@ -527,17 +530,34 @@ export async function packageTarget(
     try { await execute(args, env, cwd) }
     catch (error) { preparationFailure ??= { error }; throw error }
   }
+  const clearHelperOutput = (output: string, executable: string): void => {
+    try {
+      rmSync(output, { recursive: true, force: true })
+    } catch (cause) {
+      throw new Error(`desktop package: cannot clear ${output}; stop any running ${executable} and retry`, { cause })
+    }
+  }
+  if (target.platform === 'darwin' && invocation.unsigned) {
+    await packagingStep(run?.directory, 'macos:cua-helper', async () => {
+      const provider = 'packages/computer-use/cua-macos'
+      clearHelperOutput(join(REPOSITORY_ROOT, provider, 'native', 'bin'), 'dsh-cua-native')
+      const arch = target.arch === 'arm64' ? 'arm64' : 'x86_64'
+      await executePreparation(['--dir', provider, 'run', 'build:native', '--arch', arch], buildEnv, REPOSITORY_ROOT)
+    })
+  }
   if (target.platform === 'win32') {
     await packagingStep(run?.directory, 'windows:cua-helper', async () => {
-      const provider = 'packages/experimental/cua-windows'
-      const output = join(REPOSITORY_ROOT, provider, 'native/bin', `win-${target.arch}`)
-      try {
-        rmSync(output, { recursive: true, force: true })
-      } catch (cause) {
-        throw new Error(`desktop package: cannot clear ${output}; stop any running dsh-cua-windows.exe and retry`, { cause })
-      }
+      const provider = 'packages/computer-use/cua-windows'
+      clearHelperOutput(join(REPOSITORY_ROOT, provider, 'native/bin', `win-${target.arch}`), 'dsh-cua-windows.exe')
       const script = `build:native:${target.arch}`
       await executePreparation(['--dir', provider, 'run', script], buildEnv, REPOSITORY_ROOT)
+    })
+    await packagingStep(run?.directory, 'windows:app-cast-helper', async () => {
+      const provider = 'packages/computer-use/app-cast'
+      // The package ships every Windows helper under this directory, so a helper left for another CPU goes too.
+      clearHelperOutput(join(REPOSITORY_ROOT, provider, 'native/bin'), 'dsh-app-cast-helper.exe')
+      await executePreparation(['--dir', provider, 'run', 'build:native', '--arch', target.arch],
+        nativeBuildEnvironment(target.arch, buildEnv), REPOSITORY_ROOT)
     })
   }
   const pack = async (): Promise<void> => {

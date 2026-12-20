@@ -15,6 +15,7 @@ examples/*/*.jsonl
 .sessions/
 examples/*/.sessions/
 coverage/
+!packages/skill/seep-knowledge/assets/exe-reverse/coverage/
 .coverage-times.json
 .doc-typecheck-*/
 .node-next-types-*/
@@ -44,7 +45,12 @@ apps/cli/docs/
 .dsh-report/
 .ui-review/
 .playwright-mcp/
-.orig
+
+# Local issue investigations, generated plans and one-off migration scripts.
+/.tp-work/
+/.zcode/plans/plan-sess_*.md
+/scripts/tmp-*.mjs
+*.orig
 .worktrees/
 worktrees/
 .agents/worktrees/
@@ -56,7 +62,7 @@ desktop-build.log
 build.log
 
 # Generated company-signed CUA release record.
-/packages/experimental/cua-macos/cua-helper.json
+/packages/computer-use/cua-macos/cua-helper.json
 
 # Node heap snapshots and fatal-error reports that the source launchers write to the repository root.
 /Heap.*.heapsnapshot

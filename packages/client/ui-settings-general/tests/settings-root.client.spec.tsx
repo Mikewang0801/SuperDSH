@@ -462,6 +462,31 @@ describe('SettingsPanel navigation', () => {
     expect(renderSlot.mock.calls.some(call => call[0] === 'settings.onboarding')).toBe(true)
   })
 
+  it('checks only the desktop welcome when restoring a conversation and keeps completion across session switches', () => {
+    const steps = [{ id: 'welcome-notice', order: -100 }, { id: 'credential', order: 0 }]
+    const web = mount({ onboardingActive: false, steps })
+    expect(web.renderSlot.mock.calls.some(call => call[0] === 'settings.onboarding')).toBe(false)
+    web.view.unmount()
+
+    vi.stubGlobal('dshDesktop', { protocolVersion: 1 })
+    try {
+      const { renderSlot, setOnboardingActive } = mount({ onboardingActive: false, steps })
+      const lastStep = () => renderSlot.mock.calls.filter(call => call[0] === 'settings.onboarding').at(-1)
+      const welcome = lastStep()
+      expect(welcome?.[2]).toEqual({ only: 'welcome-notice' })
+      renderSlot.mockClear()
+      act(() => { (welcome?.[1] as { complete: () => void }).complete() })
+      expect(lastStep()).toBeUndefined()
+      setOnboardingActive(true)
+      expect(lastStep()?.[2]).toEqual({ only: 'credential' })
+      renderSlot.mockClear()
+      setOnboardingActive(false)
+      expect(lastStep()).toBeUndefined()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('paints no takeover chrome of its own around the mounted step', () => {
     // The chrome (mask, opaque stage, #root inert) belongs to the step via
     // the step-owned dialog surface — a mounted-but-deciding step that
@@ -476,6 +501,39 @@ describe('SettingsPanel navigation', () => {
     expect(appRoot.inert).not.toBe(true)
     view.unmount()
     appRoot.remove()
+  })
+
+  it('keeps the section it opened on when a row registers ahead of it', () => {
+    const general = { id: 'general', order: 0, label: 'General' }
+    const account = { id: 'account', order: -10, label: 'Account' }
+    const { bump } = mount({ rows: [general] })
+    openPanel()
+    expect(screen.getByTestId('section-general')).toBeTruthy()
+    // A sign-in adds the account section in front of the list while the panel is open.
+    bump([account, general])
+    expect(screen.getByRole('button', { name: 'Account' }).getAttribute('aria-current')).toBeNull()
+    expect(screen.getByRole('button', { name: 'General' }).getAttribute('aria-current')).toBe('true')
+    expect(screen.getByTestId('section-general')).toBeTruthy()
+    expect(screen.queryByTestId('section-account')).toBeNull()
+    // The next opening starts from the first row again.
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    openPanel()
+    expect(screen.getByTestId('section-account')).toBeTruthy()
+    // The section it opened on leaves: the panel shows the first remaining row.
+    bump([general])
+    expect(screen.getByTestId('section-general')).toBeTruthy()
+  })
+
+  it('shows a requested section once it registers', () => {
+    const general = { id: 'general', order: 0, label: 'General' }
+    const { bump, renderSlot } = mount({ rows: [general] })
+    const launcher = renderSlot.mock.calls.find(call => call[0] === 'settings.launcher')
+    act(() => { (launcher?.[1] as { openSettings: (id: string) => void }).openSettings('account') })
+    // The requested section is not registered yet, so the first row stands in for it.
+    expect(screen.getByTestId('section-general')).toBeTruthy()
+    bump([{ id: 'account', order: -10, label: 'Account' }, general])
+    expect(screen.getByTestId('section-account')).toBeTruthy()
   })
 
   it('falls back to the first row when the active entry unregisters', () => {

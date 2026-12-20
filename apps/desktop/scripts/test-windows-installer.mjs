@@ -90,11 +90,10 @@ try {
     }
     for (const dpi of [96, 192]) {
       for (const theme of ['light', 'dark']) {
-        const brand = theme === 'dark' ? 'brand-dark-2x.bmp' : 'brand-2x.bmp'
         const prefix = theme === 'dark' ? 'INSTALLER_DARK_CONTROL' : 'INSTALLER_CONTROL'
-        const args = [join(output, 'ui', brand), String(dpi), theme,
+        const args = [displayVersion, String(dpi), theme,
           captionColor(`${prefix}_HOVER`), captionColor(`${prefix}_PRESSED`),
-          join(output, 'ui', 'tile-story.png'), '12', '72', 'Explore the Unknown, More Freely']
+          join(output, 'ui', 'tile-story.png'), '12', '288', 'Explore the Unknown, More Freely']
         let result
         try {
           result = await execute(renderTest, args, childOptions)
@@ -153,7 +152,7 @@ SectionEnd
       config: { ...config, productName, extraMetadata: { ...config.extraMetadata, name: packageName, version },
         protocols: [{ name: productName, schemes: [`dshu-installertest-${id}`] }],
         artifactName: 'installer-test.exe', directories: { output: languageOutput },
-        nsis: { ...config.nsis, guid, include, installerLanguages: [language],
+        nsis: { ...config.nsis, guid, include, menuCategory: productName, installerLanguages: [language],
           installerSidebar: join(output, 'ui', 'uninstaller-sidebar.bmp'), uninstallerSidebar: join(output, 'ui', 'uninstaller-sidebar.bmp') },
         beforeBuild: undefined, afterPack: undefined, afterSign: undefined, artifactBuildCompleted: undefined },
     })

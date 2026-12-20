@@ -35,7 +35,7 @@ DeepSeek Account appears first and DeepSeek second in the provider list; third-p
 
 Open the Models page from the Settings navigation to see every configured provider as a row. A whole-section provider whose key is not configured anywhere renders as its open setup card instead, but only in the first-run posture and only until the user closes that card. Each card kind owns its own open state, so closing one never discards a draft in another.
 
-A provider with a stored catalog error remains visible with its diagnostic and edit/delete actions. Add actions are offered only for registered settings namespaces, so an unavailable namespace cannot leave a button that opens no editor. A rejected save leaves the editor open and displays the Host diagnostic.
+A provider with a stored catalog error remains visible with its diagnostic and edit/delete actions. Add actions are offered only for registered settings namespaces, so an unavailable namespace cannot leave a button that opens no editor. A rejected save leaves the editor open and displays the Host diagnostic. A stored catalog error and a save the settings write refused both show a **Model configuration guide** link below the message, which opens the user guide in the interface language.
 
 After Apply closes an editor, its saved status appears when the current provider, settings, and credential snapshot is ready. Opening any row's editor, adding a provider, and opening a removal confirmation wait for that refresh. A newly opened Models section, or one retrying after a page-load failure, waits for a ready snapshot before mounting editors. A background refresh preserves an open draft while its editor remains mounted; a failed page load or provider removal can close it.
 
@@ -107,7 +107,7 @@ Concurrent `ModelsSettingsStore.load()` callers resolve after the current refres
 
 ### Onboarding coordinator
 
-The welcome page plays the 72-frame installer artwork or shows its final frame with reduced motion. Enter DSHU works during playback and records only `ui-settings-general.welcomeNoticeVersion`. Existing acknowledgements and completed Desktop introductions remain valid. If saving fails, the page reports the failure and still allows entry for this session.
+Inside a fixed white tile the whale arches and beats its tail against a single stream. Two surges recede before the last one covers it. The background turns black as DSH becomes DSHU. Reduced motion shows the final page immediately. Start appears after the mark and tagline settle. Selecting it records only `ui-settings-general.welcomeNoticeVersion`. On Desktop, returning users see the film once when their installed DSHU version changes. The first display records an upgrade. Both new and returning users select Start to fade into the workspace. On Windows the acknowledgement also includes the local installation key when supplied. Reinstalling after removal prompts for Start again without clearing existing data. Web keeps the existing copy-based acknowledgement. If saving fails, the page reports the failure and still allows entry for this session.
 
 </details>
 

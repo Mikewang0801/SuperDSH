@@ -33,11 +33,11 @@
   en: 2599289e48aa1ba6
   zh: c3a53c28e1744218
 /desktop-packaging/local-macos-dmg-without-release-signing:
-  en: 529da89d13d63d8a
-  zh: 9ba05c080e1d9c4c
+  en: e34eee87b5e77e77
+  zh: 0bcbae9afb84a4b9
 /desktop-packaging/linux-x64-inspection-packages:
-  en: d5752789981f7de6
-  zh: 17fb6ccdb1d1e181
+  en: 1646049722813093
+  zh: 9f0ff65de4316844
 /desktop-packaging/macos-release-signing-and-diagnostics:
   en: a0b4aa1080ecf6fb
   zh: 37d4b8934f89bee8
@@ -51,8 +51,8 @@
   en: 2fe068b8e5457518
   zh: 20d833d58b7b5d8f
 /desktop-packaging/desktop-runtime-preparation:
-  en: 5148c16a6c6a167f
-  zh: 0d452af694181d90
+  en: 9ddfe1a3850cd40b
+  zh: d70489e5f5a0cfec
 /desktop-packaging/installation-and-release-verification:
   en: adb37c54d0e21656
   zh: 77ff6404471a5783

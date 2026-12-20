@@ -1,4 +1,4 @@
-/* The frame's native traffic lights and caption buttons stay outside the scene. */
+/* The desktop caption remains outside the welcome page. */
 .scene.scene[role='dialog'] {
   position: absolute;
   inset: var(--dsh-frame-chrome-top, 0px) 0 0;
@@ -10,58 +10,19 @@
   gap: 0;
   border-radius: 0;
   box-shadow: none;
-  background: #020307;
-  color: #f7faff;
+  background:
+    radial-gradient(ellipse 52% 82% at 50% 44%, #090a0c 0%, #0a0b0ee6 34%, #090b1052 67%, transparent 100%),
+    linear-gradient(122deg, #101114 0%, #2a2d32 12%, #17191e 21%, #0d0f11 38%, #070809 59%, #15171a 77%, #2a2c30 86%, #121316 97%);
+  color: white;
+  font-family: "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
   color-scheme: dark;
   animation: none;
   -webkit-app-region: no-drag;
 }
 
-.ink,
-.ink::before,
-.ink::after,
-.waves {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.ink {
-  overflow: hidden;
-  background:
-    radial-gradient(ellipse 43% 56% at 50% 34%, #1d2943, #0a0f1d 54%, transparent),
-    radial-gradient(ellipse 64% 49% at 105% 35%, #112653, transparent 66%),
-    radial-gradient(ellipse 75% 58% at -5% 59%, #142e61, transparent 63%), #020307;
-}
-
-.ink::before,
-.ink::after {
-  content: '';
-}
-
-.ink::before {
-  inset: -60%;
-  background: radial-gradient(ellipse 32% 29% at center, #eef5ff 12%, #96b3e1 44%, #4774be66 70%, transparent 100%);
-  opacity: 0;
-}
-
-.ink::after {
-  background: linear-gradient(115deg, transparent 26%, #78aaff1c, transparent 73%);
-  mask-image: radial-gradient(ellipse at 50% 35%, #000, transparent 68%);
-}
-
-.waves {
-  width: 100%;
-  height: 100%;
-  fill: none;
-  stroke: #87b8ff;
-  stroke-width: 1;
-  mask-image: linear-gradient(to right, #000 4%, #0008 19%, transparent 41%, transparent 59%, #0008 81%, #000 96%);
-  filter: drop-shadow(0 0 5px #4694ff85);
-}
-
 .stage {
   position: relative;
+  isolation: isolate;
   flex: 1;
   min-height: 0;
   box-sizing: border-box;
@@ -70,161 +31,181 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding: max(28px, env(safe-area-inset-top)) 22px max(28px, env(safe-area-inset-bottom));
+  padding: max(26px, env(safe-area-inset-top)) 18px max(26px, env(safe-area-inset-bottom));
 }
 
 .identity {
   margin-top: auto;
-  padding-top: 1px;
 }
 
 .emblem {
-  width: clamp(104px, min(23vh, 36vw), 188px);
+  width: clamp(132px, min(26vh, 43vw), 238px);
   aspect-ratio: 1;
-  margin: 0 auto clamp(16px, 3.8vh, 40px);
-  background: url('./assets/tile-story.png') 100% 100% / 1200% 600% no-repeat;
-  filter: drop-shadow(0 20px 30px #0007) drop-shadow(0 0 48px #669cff38);
+  margin: 0 auto clamp(23px, 4vh, 42px);
+  display: grid;
+  place-items: center;
+  border-radius: 23.33%;
+  box-shadow: 0 18px 44px rgb(0 0 0 / .38);
+}
+
+.emblem svg {
+  width: 100%;
+  height: auto;
 }
 
 .mark {
-  font: 900 clamp(72px, min(13.4vh, 21vw), 148px) / 0.94 var(--dsw-font-family-brand, Arial), Arial, sans-serif;
-  letter-spacing: -0.04em;
-  padding-right: 0.04em;
-  color: #f5f8ff;
-  background: linear-gradient(176deg, white 15%, #f3f7ff 56%, #a7b5d1 107%);
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  display: block;
+  width: clamp(214px, min(35vh, 69vw), 338px);
+  margin: auto;
+  overflow: visible;
+  transform: translateX(var(--offset, 0));
+  --brushed-top: #f9fafb;
+  --brushed-mid: #c7ccd2;
+  --brushed-light: #fff;
+  --brushed-bottom: #abb1b8;
 }
 
-.name {
-  margin-top: clamp(10px, 1.9vh, 18px);
-  text-transform: uppercase;
-  letter-spacing: 0.245em;
-  padding-left: 0.245em;
-  font-size: clamp(10px, min(1.52vh, 2.64vw), 16px);
-  font-weight: 600;
-  color: #c4d1ea;
-}
+.echo { opacity: calc(.24 * var(--letter, 0)); }
+.letter { clip-path: inset(var(--cover, 0%) 0 0); }
 
 .motto {
-  margin: clamp(22px, 4vh, 40px) auto 0;
-  color: #e4eaf5;
+  margin: clamp(18px, 3.4vh, 36px) auto 0;
   text-wrap: balance;
-  font-size: clamp(16px, 2.3vh, 23px);
-  letter-spacing: 0.035em;
-  line-height: 1.5;
+  font-size: clamp(15px, 2vh, 19px);
+  font-weight: 500;
+  color: #c6c9cd;
+  letter-spacing: .04em;
+  line-height: 1.6;
 }
 
 .motto:lang(zh) {
-  letter-spacing: 0.24em;
-  padding-left: 0.24em;
+  letter-spacing: .21em;
+  padding-left: .21em;
 }
 
 .enter {
-  display: inline-flex;
   flex: none;
-  align-items: center;
-  justify-content: center;
-  gap: 22px;
-  min-width: 184px;
-  min-height: 52px;
+  min-width: 138px;
+  min-height: 46px;
   max-width: 100%;
-  margin: clamp(32px, 6.6vh, 76px) auto auto;
-  padding: 13px 27px 13px 33px;
-  border: 1px solid #fff;
-  border-radius: 999px;
-  background: #fff;
-  box-shadow: 0 4px 32px #72a6ff30;
-  color: #050810;
+  margin: clamp(35px, 7vh, 75px) auto auto;
+  padding: 10px 30px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: #f6f6f7;
+  color: #101114;
   cursor: pointer;
   font: inherit;
   font-size: 16px;
   font-weight: 600;
-  letter-spacing: 0.035em;
 }
 
-.enter:focus-visible {
-  outline: 3px solid #8bbcff;
-  outline-offset: 6px;
-}
-
-.enter:hover {
-  background: #dfebff;
-  box-shadow: 0 6px 42px #669cff55;
-}
-
-.enter:active { background: #c8ddff; }
-.enter:disabled { cursor: progress; opacity: 0.7; }
-
-.error {
-  margin: 14px 0 0;
-  color: #ffc2b9;
-}
+.enter:lang(zh) { letter-spacing: .14em; padding-left: calc(30px + .14em); }
+.enter:focus-visible { outline: 2px solid currentColor; outline-offset: 5px; }
+.enter:hover { background: white; }
+.enter:active { background: #d5d7da; }
+.enter:disabled { cursor: progress; opacity: .7; }
+.error { margin: 14px 0 0; }
 
 @media (max-height: 490px) {
-  .stage { padding-block: 16px; }
-  .emblem { width: 70px; margin-bottom: 10px; }
-  .mark { font-size: 54px; }
-  .name { margin-top: 8px; }
-  .motto { margin-top: 12px; }
-  .enter { margin-top: 18px; min-height: 44px; padding-block: 9px; }
+  .stage { padding-block: 12px; }
+  .emblem { width: 88px; margin-bottom: 14px; }
+  .mark { width: 172px; }
+  .motto { margin-top: 10px; }
+  .enter { margin-top: 22px; min-height: 44px; padding-block: 8px; }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .ink::before { animation: closeInk 2.2s cubic-bezier(0.32, 0, 0.25, 1) both; }
-  .waves { animation: wake 3.6s cubic-bezier(0.16, 0.76, 0.24, 1) both; }
-  /* A 12 × 6 sheet. Each axis steps one tile and holds the bottom-right frame at rest. */
-  .emblem {
-    animation: columns 360ms steps(12, end) 6, rows 2160ms steps(6, end), revealWhale 2.6s ease-out;
+.stream {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .stage[data-filling] { color: #090909; }
+  .stage[data-filling]::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse 49% 79% at 50% 37%, #fff 0%, #f4f5f6d9 52%, transparent 95%),
+      linear-gradient(123deg, #e1e3e5, #fdfdfd 19%, #d6d9dc 35%, #fff 57%, #e5e7e9 77%, #fdfdfd 88%, #d3d6d9);
+    opacity: calc(1 - var(--shade, 0));
+    mask-image: radial-gradient(ellipse farthest-corner at 50% var(--axis, 36%),
+      transparent var(--front, -15%), black calc(var(--front, -15%) + 15%));
   }
-  .mark { animation: revealName 1.55s cubic-bezier(0.2, 0.78, 0.28, 1) both; }
-  .name,
-  .motto { animation: rise 1.05s 360ms ease-out both; }
-  .enter,
-  .enter svg { transition: background 200ms ease, box-shadow 200ms ease, transform 200ms ease; }
-  .enter:hover svg { transform: translateX(4px); }
+  .stage[data-filling] .stream {
+    visibility: visible;
+    transform-origin: 50% var(--axis, 36%);
+    transform: scale(var(--load, 1));
+  }
+  .stage[data-filling] .motto { opacity: 0; }
+  .stage[data-filling] .emblem { visibility: hidden; }
+  .stage[data-filling] .mark {
+    --brushed-top: #15171a;
+    --brushed-mid: #3c3e42;
+    --brushed-light: #121315;
+    --brushed-bottom: #050506;
+    filter: invert(var(--polarity, 0));
+  }
+  /* Reserve the button's space without exposing a focus target before the mark settles. */
+  .stage[data-filling] .enter { visibility: hidden; }
+  .stage[data-landed] .enter { animation: enterAfterMark 320ms 1s ease-out both; }
+  :global([role='presentation']):has(> .scene .stage[data-entering]) {
+    animation: enterWorkspace 360ms cubic-bezier(.4, 0, .2, 1) both;
+  }
+  .stage[data-entering] .identity { animation: recede 320ms ease-in both; }
+  .stage[data-entering] .enter { animation: dismissAction 170ms ease-out both; }
+  .stage[data-landed] .emblem { animation: impact 630ms cubic-bezier(.12, .87, .29, 1) both; }
+  .stage[data-landed] .mark { animation: stamp 550ms cubic-bezier(.16, .88, .25, 1) both; }
+  .stage[data-landed] .motto {
+    animation: reveal 780ms 220ms ease both;
+  }
 }
 
-@keyframes columns {
-  from { background-position-x: 0%; }
-  to { background-position-x: 109.090909%; }
+@keyframes enterWorkspace {
+  0%, 18% { opacity: 1; }
+  100% { opacity: 0; }
 }
 
-@keyframes rows {
-  from { background-position-y: 0%; }
-  to { background-position-y: 120%; }
+@keyframes recede {
+  to { opacity: 0; transform: translateY(-6px) scale(.96); }
 }
 
-@keyframes closeInk {
-  0% { transform: translateY(-7%) scale(1.3); opacity: 0.68; }
-  46% { transform: translateY(-8%) scale(0.58); opacity: 0.32; }
-  72% { transform: translateY(-9%) scale(0.72); opacity: 0.42; }
-  100% { transform: translateY(-9%) scale(0.08); opacity: 0; }
+@keyframes dismissAction {
+  to { opacity: 0; transform: translateY(5px); }
 }
 
-@keyframes wake {
-  from { transform: scale(1.48, 2.2) rotate(-8deg); opacity: 0; }
-  40% { opacity: 0.86; }
-  to { transform: scale(1); opacity: 1; }
+@keyframes enterAfterMark {
+  from { visibility: hidden; opacity: 0; transform: translateY(5px); }
+  to { visibility: visible; opacity: 1; transform: none; }
 }
 
-@keyframes revealWhale {
-  from { transform: scale(1.35); }
-  78% { transform: scale(0.96); }
-  to { transform: scale(1); }
+@keyframes impact {
+  0% { transform: scale(1.235); }
+  55% { transform: scale(.973); }
+  100% { transform: scale(1); }
 }
 
-@keyframes revealName {
-  from { transform: scale(1.24); opacity: 0; filter: blur(14px); }
-  to { transform: scale(1); opacity: 1; filter: blur(0); }
+@keyframes stamp {
+  0% { transform: scale(1); }
+  18% { transform: scale(1.14); }
+  65% { transform: scale(.993); }
+  100% { transform: scale(1); }
 }
 
-@keyframes rise {
-  from { transform: translateY(12px); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
+@keyframes reveal {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
 }
 
 @media (forced-colors: active) {
-  .mark { -webkit-text-fill-color: CanvasText; }
-  .waves { display: none; }
+  .emblem { forced-color-adjust: none; }
+  .mark { forced-color-adjust: none; }
+  .mark path { fill: CanvasText; }
 }
