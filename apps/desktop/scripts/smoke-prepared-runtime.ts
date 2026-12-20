@@ -34,9 +34,10 @@ export async function smokePreparedRuntime(
       verifySnapshotMetadata(join(`${archive}.unpacked`, 'dsh'), cache)
       process.stdout.write('desktop runtime: Git snapshot trees passed for SHA-1 and SHA-256\n')
     }
+    const emulatedX64 = descriptor.platform === 'darwin' && descriptor.arch === 'x64' && process.arch === 'arm64'
     const { stdout } = await promisify(execFile)(node, [
       '--expose-internals', resolve(import.meta.dirname, '../tests/fixtures/runtime-payload-smoke.mjs'), root, resourcesRuntime,
-    ], { timeout: 120_000, windowsHide: true,
+    ], { timeout: emulatedX64 ? 360_000 : 120_000, windowsHide: true,
       env: desktopNodeEnvironment(node, join(resourcesRuntime, 'bin'), environment) }).catch((error: unknown) => {
       if (error instanceof Error) {
         if ('stdout' in error && typeof error.stdout === 'string') process.stdout.write(error.stdout)
@@ -53,7 +54,7 @@ export async function smokePreparedRuntime(
     const runtimeDir = hostRuntimeDirectory(root, descriptor.platform)
     await promisify(execFile)(hostNode, [
       resolve(import.meta.dirname, '../tests/fixtures/sharp-smoke.mjs'), runtimeDir,
-    ], { timeout: 30_000, windowsHide: true, env: desktopNodeEnvironment(hostNode, join(resourcesRuntime, 'bin'), environment) })
+    ], { timeout: emulatedX64 ? 90_000 : 30_000, windowsHide: true, env: desktopNodeEnvironment(hostNode, join(resourcesRuntime, 'bin'), environment) })
     process.stdout.write('desktop runtime: sharp PNG round-trip passed on the Host executable\n')
     await smokeDesktopRuntime(runtimeDir, hostNode, descriptor, environment, resourcesRuntime)
   } finally {

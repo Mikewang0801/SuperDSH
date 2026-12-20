@@ -261,7 +261,7 @@ jobs:
     needs: prepare-meta
     if: startsWith(github.ref, 'refs/tags/v') || (inputs.include_macos_intel == true && (inputs.platform == 'all' || inputs.platform == 'macos'))
     runs-on: macos-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
