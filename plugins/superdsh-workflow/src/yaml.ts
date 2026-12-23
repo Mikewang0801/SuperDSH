@@ -48,7 +48,8 @@ function transition(value: unknown): StepTransition {
 function readStep(value: unknown): WorkflowStepDef {
   const row = fields(value, ['id', 'title', 'description', 'prompt', 'agentPolicy', 'pinned', 'differentFromStep', 'reviewGate', 'timeoutMs', 'transitions'])
   const { agentPolicy, reviewGate } = row
-  if (agentPolicy !== 'pick_at_start' && agentPolicy !== 'follow_task' && agentPolicy !== 'pinned' && agentPolicy !== 'human') throw new Error('Invalid agent policy')
+  if (agentPolicy !== 'pick_at_start' && agentPolicy !== 'follow_task' && agentPolicy !== 'pinned' && agentPolicy !== 'human'
+    && agentPolicy !== 'orchestrator_planner' && agentPolicy !== 'orchestrator_executor') throw new Error('Invalid agent policy')
   if (reviewGate !== undefined && reviewGate !== 'human_review' && reviewGate !== 'none') throw new Error('Invalid review gate')
   if (!Array.isArray(row.transitions) || row.transitions.length < 1 || row.transitions.length > 30) throw new Error('Expected 1..30 transitions')
   const step: WorkflowStepDef = {
@@ -94,6 +95,12 @@ export function validateWorkflowTemplate(value: unknown): WorkflowTemplate {
   }
   if (!reachesEnd(entryStepId)) throw new Error('No reachable completion')
   for (const step of steps) reachesEnd(step.id)
+  const canComplete = new Set([COMPLETE])
+  for (let previous = 0; previous < canComplete.size;) {
+    previous = canComplete.size
+    for (const step of steps) if (step.transitions.some(edge => canComplete.has(edge.targetStepId))) canComplete.add(step.id)
+  }
+  if (canComplete.size !== steps.length + 1) throw new Error('Step cannot reach completion')
   const template: WorkflowTemplate = {
     schemaVersion: 1, id: identifier(row.id), name: text(row.name, 150, 'template name'),
     description: text(row.description, 2500, 'template description'), entryStepId, maxTotalTurns: integer(row.maxTotalTurns, 1, 200), steps,

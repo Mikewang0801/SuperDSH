@@ -2,7 +2,7 @@ export const COMPLETE = '__complete__'
 export const RUNNER_IDS = ['spawn', 'claude-code', 'codex', 'gemini', 'opencode', 'antigravity', 'dsh'] as const
 export type RunnerId = typeof RUNNER_IDS[number]
 export type ExecutionMode = 'simulated' | 'provider'
-export type AgentPolicy = 'pick_at_start' | 'pinned' | 'follow_task' | 'human'
+export type AgentPolicy = 'pick_at_start' | 'pinned' | 'follow_task' | 'human' | 'orchestrator_planner' | 'orchestrator_executor'
 export interface StepSelection {
   runnerId: RunnerId
   provider?: string
@@ -50,6 +50,7 @@ export interface StepTurnRecord {
   stepId: string
   executionMode: ExecutionMode
   providerName?: string
+  parentSessionId?: string
   childSessionId?: string
   selection?: StepSelection
   startedAt: number
@@ -101,7 +102,9 @@ export interface RunnerProbeInfo {
 export type WorkflowSettings = Partial<Record<RunnerId, { enabled?: boolean; defaultModel?: string }>>
 export interface WorkspaceOption { id: string; title: string; path: string }
 export type RunSummary = Pick<WorkflowRun, 'id' | 'status' | 'updatedAt' | 'executionMode'> & { templateName: string }
+export interface WorkflowOrchestratorRoles { available: boolean; planner?: NativeRoute; executor?: NativeRoute }
 export interface WorkflowStatePayload {
+  orchestratorRoles: WorkflowOrchestratorRoles
   templates: WorkflowTemplate[]
   runs: RunSummary[]
   workspaces: WorkspaceOption[]
@@ -117,8 +120,11 @@ export interface StepExecution {
 export interface ProviderStepExecution extends StepExecution { runId: string; cwd: string }
 export interface ProviderStepResult {
   providerName: 'spawn'
+  parentSessionId?: string
   childSessionId?: string
   output?: string
+  structured?: unknown
+  structuredFallbackCandidate?: boolean
   stopReason?: string
   errorCode?: string
   teardownError?: boolean

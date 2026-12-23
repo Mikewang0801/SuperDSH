@@ -19,6 +19,7 @@ const SUPERDSH_PLUGINS = [
   { name: 'superdsh-usage', dir: 'plugins/superdsh-usage', dualFace: true },
   { name: 'superdsh-voice', dir: 'plugins/superdsh-voice', dualFace: true },
   { name: 'superdsh-workflow', dir: 'plugins/superdsh-workflow', dualFace: true },
+  { name: 'superdsh-orchestrator', dir: 'plugins/superdsh-orchestrator', dualFace: true },
 ]
 
 function pnpmExecutable() {

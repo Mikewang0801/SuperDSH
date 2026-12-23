@@ -12,7 +12,7 @@ interface NativeAgentsService {
 }
 interface NativeProvider {
   readonly name: string
-  readonly capabilities?: { readonly agentOptions?: boolean; readonly depthLimit?: boolean }
+  readonly capabilities?: { readonly agentOptions?: boolean; readonly depthLimit?: boolean; readonly outputSchema?: boolean }
   readonly inheritsParentContext?: boolean
   readonly prepareContinuable?: unknown
   readonly start?: unknown
@@ -21,6 +21,7 @@ interface NativeResult {
   readonly stopReason: string
   readonly output: readonly { readonly type: string; readonly text?: unknown }[]
   readonly diagnostic?: string
+  readonly structured?: unknown
 }
 interface NativeActivation {
   readonly childId: string
@@ -32,7 +33,7 @@ interface NativeSubagentsService {
   resolveMaxDepth(): number | undefined
   startActivation(spec: {
     provider: 'spawn'; parent: NativeAgent; label: string; cwd: string; agentOptions: NativeRoute;
-    prompt: { type: 'text'; text: string }[]; delivery: 'caller'; maxDepth: number; signal: AbortSignal;
+    prompt: { type: 'text'; text: string }[]; delivery: 'caller'; maxDepth: number; signal: AbortSignal; outputSchema?: Record<string, unknown>;
   }): Promise<NativeActivation>
   drainDescendants(parents: readonly NativeAgent[]): Promise<void>
 }
@@ -144,6 +145,7 @@ export function createNativeSubagentBridge(host: NativeRuntimeHost): NativeSubag
     let result: NativeResult | undefined
     let failure: string | undefined
     let teardownError = false
+    let usedOutputSchema = false
     let abortPublished: (() => void) | undefined
     function disposeActivation() {
       return disposal ??= Promise.resolve().then(() => activation?.dispose())
@@ -180,11 +182,23 @@ export function createNativeSubagentBridge(host: NativeRuntimeHost): NativeSubag
       const current = admission()
       if (current.agents !== runtime.agents || current.subagents !== subagents || current.provider !== runtime.provider
         || current.agents.get(parent.agent.id) !== parent.agent) throw routeError('provider_runner_unavailable')
+      usedOutputSchema = current.provider.capabilities?.outputSchema === true
+      const outputSchema = usedOutputSchema ? {
+        type: 'object', additionalProperties: false, required: ['outcome', 'summary'],
+        properties: {
+          outcome: { type: 'string', enum: request.step.transitions.map(edge => edge.outcome) },
+          summary: { type: 'string' }, notes: { type: 'string' },
+          deliverables: { type: 'array', items: { type: 'string' } },
+        },
+      } : undefined
+      const prompt = usedOutputSchema ? 'Prefer the structured_output tool for the final report. Use the marked format below if the tool is unavailable.\n\n' + request.prompt : request.prompt
       activation = await subagents.startActivation({
-        provider: 'spawn', label: `workflow:${request.step.id}`, prompt: [{ type: 'text', text: request.prompt }],
+        provider: 'spawn', label: `workflow:${request.step.id}`, prompt: [{ type: 'text', text: prompt }],
+        ...(outputSchema && { outputSchema }),
         parent: parent.agent, cwd: request.cwd, agentOptions: options, maxDepth: current.maxDepth,
         delivery: 'caller', signal: startup.signal,
       })
+      base.parentSessionId = parent.agent.id
       base.childSessionId = activation.childId
       signal.removeEventListener('abort', abortStartup)
       // Only the exact activation owns post-publication cancellation. The race here
@@ -207,13 +221,7 @@ export function createNativeSubagentBridge(host: NativeRuntimeHost): NativeSubag
       host.onError?.(new Error('Workflow native teardown failed'))
       return { ...base, errorCode: 'teardown_failed', teardownError: true }
     }
-    if (signal.aborted) return { ...base, errorCode: 'step_aborted' }
-    if (!result) return { ...base, errorCode: failure ?? 'provider_step_failed' }
-    if (result.stopReason !== 'completed') {
-      const code = result.stopReason === 'aborted' ? 'step_aborted' : result.stopReason === 'max-tokens' ? 'step_max_tokens'
-        : result.stopReason === 'refusal' ? 'step_refusal' : 'provider_step_failed'
-      return { ...base, stopReason: result.stopReason, errorCode: code }
-    }
+    if (!result) return { ...base, errorCode: signal.aborted ? 'step_aborted' : failure ?? 'provider_step_failed' }
     const parts: string[] = []
     let bytes = 0
     for (const block of result.output) if (block.type === 'text' && typeof block.text === 'string') {
@@ -221,7 +229,20 @@ export function createNativeSubagentBridge(host: NativeRuntimeHost): NativeSubag
       if (bytes > OUTPUT_LIMIT) return { ...base, errorCode: 'output_too_large' }
       parts.push(block.text)
     }
-    return { ...base, stopReason: 'completed', output: parts.join('') }
+    const output = parts.join('')
+    const structured = usedOutputSchema ? result.structured : undefined
+    if (structured !== undefined && Buffer.byteLength(JSON.stringify(structured) ?? '') + bytes > OUTPUT_LIMIT) {
+      return { ...base, errorCode: 'output_too_large' }
+    }
+    if (signal.aborted) return { ...base, stopReason: 'aborted', errorCode: 'step_aborted', output, structured }
+    if (result.stopReason !== 'completed') {
+      const code = result.stopReason === 'aborted' ? 'step_aborted' : result.stopReason === 'max-tokens' ? 'step_max_tokens'
+        : result.stopReason === 'refusal' ? 'step_refusal' : 'provider_step_failed'
+      const structuredFallbackCandidate = usedOutputSchema && result.stopReason === 'error'
+        && result.diagnostic === undefined && structured === undefined && output.length > 0
+      return { ...base, stopReason: result.stopReason, errorCode: code, output, structured, structuredFallbackCandidate }
+    }
+    return { ...base, stopReason: 'completed', output, structured }
   }
   return { inspect, resolveSelection, executeStep }
 }

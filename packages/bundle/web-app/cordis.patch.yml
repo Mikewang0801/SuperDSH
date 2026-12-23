@@ -460,6 +460,8 @@
     # SuperDSH multi-model workflow workspace (simulated preview + native spawn execution).
     - id: superdsh-workflow
       name: superdsh-workflow
+    - id: superdsh-orchestrator
+      name: superdsh-orchestrator
 
     - id: ui-attachment
       name: '@deepseek-ai/dsh-client-ui-attachment'

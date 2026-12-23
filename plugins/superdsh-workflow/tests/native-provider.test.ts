@@ -14,7 +14,7 @@ import { WorkflowStore } from '../src/store.ts'
 import { createNativeSubagentBridge } from '../src/subagent-bridge.ts'
 import type { NativeRuntimeHost } from '../src/subagent-bridge.ts'
 import { BUILTIN_TEMPLATES } from '../src/templates.ts'
-import type { WorkflowRun } from '../src/types.ts'
+import type { WorkflowOrchestratorRoles, WorkflowRun } from '../src/types.ts'
 
 type Service<K extends keyof NativeRuntimeHost> = NonNullable<ReturnType<Extract<NativeRuntimeHost[K], (...args: never[]) => unknown>>>
 type Spec = Parameters<Service<'getSubagents'>['startActivation']>[0]
@@ -38,7 +38,7 @@ async function until<T>(read: () => T | undefined): Promise<T> {
 }
 function fake(options: {
   depth?: number; permission?: boolean; local?: boolean; rejectPreset?: boolean;
-  reason?: string; output?: string; failDispose?: boolean; blockDispose?: Promise<void>;
+  reason?: string; output?: string; outputSchema?: boolean; structured?: unknown; omitDiagnostic?: boolean; failDispose?: boolean; blockDispose?: Promise<void>;
   blockStart?: Promise<void>; holdResult?: boolean; afterStart?: () => void;
 } = {}) {
   const calls: string[] = []
@@ -47,7 +47,7 @@ function fake(options: {
   const live = new Map<string, { id: string }>()
   const entries: Record<string, string[]> = { primary: ['team/model-a'], second: ['team/model-b', 'common'], third: ['common'] }
   const provider = { name: 'spawn', inheritsParentContext: false,
-    capabilities: { agentOptions: true, depthLimit: true }, prepareContinuable: options.local === false ? undefined : () => ({}) }
+    capabilities: { agentOptions: true, depthLimit: true, outputSchema: options.outputSchema }, prepareContinuable: options.local === false ? undefined : () => ({}) }
   const agents: Service<'getAgents'> = {
     get: id => live.get(id),
     async create(input) {
@@ -79,7 +79,7 @@ function fake(options: {
       return {
         childId: `child-${specs.length}`,
         result: options.holdResult ? new Promise(() => {}) : Promise.resolve({ stopReason: options.reason ?? 'completed',
-          output: [{ type: 'thinking', text: 'not returned' }, { type: 'text', text: options.output ?? report }], diagnostic: 'PRIVATE_DIAGNOSTIC' }),
+          output: [{ type: 'thinking', text: 'not returned' }, { type: 'text', text: options.output ?? report }], diagnostic: options.omitDiagnostic ? undefined : 'PRIVATE_DIAGNOSTIC', structured: options.structured }),
         async dispose() { calls.push('activation.dispose'); await options.blockDispose; if (options.failDispose) throw new Error('PRIVATE_ERROR') },
       }
     },
@@ -102,12 +102,12 @@ function fake(options: {
   }
   return { bridge: createNativeSubagentBridge(host), calls, specs, errors }
 }
-async function fixture(t: TestContext, bridge?: ReturnType<typeof createNativeSubagentBridge>) {
+async function fixture(t: TestContext, bridge?: ReturnType<typeof createNativeSubagentBridge>, getOrchestratorRoles?: () => WorkflowOrchestratorRoles) {
   const root = await mkdtemp(join(tmpdir(), 'superdsh-native-test-'))
   const cwd = join(root, 'work'); const outside = join(root, 'outside')
   await Promise.all([mkdir(cwd), mkdir(outside)])
   const store = new WorkflowStore(join(root, 'data'))
-  const engine = new WorkflowEngine({ store, nativeBridge: bridge, allowedRoots: [cwd], prober: async () => false })
+  const engine = new WorkflowEngine({ store, nativeBridge: bridge, getOrchestratorRoles, allowedRoots: [cwd], prober: async () => false })
   t.after(async () => { await engine.dispose(); await rm(root, { recursive: true, force: true }) })
   await engine.init()
   return { engine, cwd, outside, store }
@@ -132,7 +132,8 @@ test('native workflow persists exact routes, approvals and child IDs, retaining 
   const review = await wait(engine, await pick(engine, run), 'waiting_pick')
   assert.equal(review.turns[0]?.childSessionId, 'child-1')
   assert.equal(review.turns[0]?.providerName, 'spawn')
-  assert.equal(review.turns[0]?.logTail, undefined)
+  assert.equal(review.turns[0]?.logTail, report)
+  assert.equal(review.turns[0]?.parentSessionId, specs[0]?.parent.id)
   await assert.rejects(pick(engine, review, firstRoute), hasCode('different_runner_required'))
   const approval = await wait(engine, await pick(engine, review, secondRoute), 'waiting_input')
   const done = await engine.submitHumanInput(approval.id, { revision: approval.revision, outcome: 'pass' })
@@ -238,9 +239,66 @@ for (const [reason, error] of [['max-tokens', 'step_max_tokens'], ['refusal', 's
     const { engine, cwd } = await fixture(t, bridge)
     const run = await wait(engine, await pick(engine, await engine.startRun(body(cwd))), 'failed')
     assert.equal(run.error, error); assert.equal(run.turns[0]?.report, undefined)
+    assert.equal(run.turns[0]?.logTail, report)
     assert.ok(!JSON.stringify(run).includes('PRIVATE_DIAGNOSTIC')); assert.deepEqual(errors, [])
   })
 }
+
+test('native outputSchema prefers a validated structured report and records its tail', async t => {
+  const structured = { outcome: 'pass', summary: 'Structured result' }
+  const { bridge, specs } = fake({ outputSchema: true, structured, output: '' })
+  const { engine, cwd } = await fixture(t, bridge)
+  const next = await wait(engine, await pick(engine, await engine.startRun(body(cwd))), 'waiting_pick')
+  assert.deepEqual(next.turns[0]?.report, structured)
+  assert.equal(next.turns[0]?.logTail, JSON.stringify(structured))
+  assert.deepEqual(specs[0]?.outputSchema, {
+    type: 'object', additionalProperties: false, required: ['outcome', 'summary'],
+    properties: {
+      outcome: { type: 'string', enum: ['pass'] }, summary: { type: 'string' },
+      notes: { type: 'string' }, deliverables: { type: 'array', items: { type: 'string' } },
+    },
+  })
+  assert.match(specs[0]!.prompt[0]!.text, /structured_output/u)
+})
+
+test('native structured fallback only accepts exactly one valid marked report without a provider diagnostic', async t => {
+  const fixtureOptions = { outputSchema: true, reason: 'error' }
+  const bridged = fake({ ...fixtureOptions, omitDiagnostic: true })
+  const successful = await fixture(t, bridged.bridge)
+  const next = await wait(successful.engine, await pick(successful.engine, await successful.engine.startRun(body(successful.cwd))), 'waiting_pick')
+  assert.equal(next.turns[0]?.report?.outcome, 'pass')
+  const failed = await fixture(t, fake(fixtureOptions).bridge)
+  const denied = await wait(failed.engine, await pick(failed.engine, await failed.engine.startRun(body(failed.cwd))), 'failed')
+  assert.equal(denied.error, 'provider_step_failed')
+  assert.equal(denied.turns[0]?.report, undefined)
+  assert.equal(denied.turns[0]?.logTail, report)
+})
+
+test('native invalid reports retain bounded output without advancing', async t => {
+  const output = 'unmarked '.repeat(700)
+  const { engine, cwd } = await fixture(t, fake({ output }).bridge)
+  const result = await wait(engine, await pick(engine, await engine.startRun(body(cwd))), 'failed')
+  assert.equal(result.error, 'invalid_report')
+  assert.equal(result.turns[0]?.logTail, output.slice(-4096))
+})
+
+test('dual-model workflow routes planning and review to the planner, and falls back when unconfigured', async t => {
+  const { bridge, specs } = fake()
+  let configured = false
+  const { engine, cwd } = await fixture(t, bridge, () => configured
+    ? { available: true, planner: firstRoute, executor: secondRoute }
+    : { available: false })
+  const start = () => engine.startRun(body(cwd, 'orchestrator-dual-model'))
+  const waiting = await start()
+  assert.equal(waiting.status, 'waiting_pick')
+  await engine.cancelRun(waiting.id, waiting.revision)
+  configured = true
+  const plan = await wait(engine, await start(), 'waiting_review')
+  const accepted = await engine.submitReview(plan.id, { revision: plan.revision, outcome: 'pass' })
+  const final = await wait(engine, accepted, 'waiting_input')
+  assert.equal(final.stepId, '05-accept')
+  assert.deepEqual(specs.map(spec => spec.agentOptions.model), [firstRoute.model, secondRoute.model, secondRoute.model, firstRoute.model])
+})
 
 test('oversize native output is discarded', async t => {
   const { bridge } = fake({ output: 'x'.repeat(256 * 1024 + 1) })
@@ -298,6 +356,22 @@ function httpRoutes(engine: WorkflowEngine) {
     return { status, body: payload }
   } }
 }
+
+test('template save validates structured edits and rejects overwriting a built-in', async t => {
+  const { engine } = await fixture(t)
+  const http = httpRoutes(engine)
+  t.after(http.unregister)
+  const builtin = structuredClone(BUILTIN_TEMPLATES.find(template => template.id === 'orchestrator-dual-model')!)
+  assert.equal((await http.post('templates/save', builtin)).status, 409)
+  const edited = { ...builtin, id: 'my-dual-model' }
+  edited.steps[0]!.prompt = 'Revise the original planning prompt'
+  assert.equal((await http.post('templates/save', edited)).status, 200)
+  edited.steps[0]!.transitions[1]!.maxRetries = 20
+  assert.equal((await http.post('templates/save', edited)).status, 200)
+  assert.deepEqual((await engine.getState()).templates.find(item => item.id === edited.id), { ...edited, builtin: false })
+  edited.steps[0]!.transitions[1]!.maxRetries = 21
+  assert.equal((await http.post('templates/save', edited)).status, 400)
+})
 
 test('HTTP real mode rejects unavailable execution and honors the existing request guards', async t => {
   const { engine: offline, cwd: offlineCwd } = await fixture(t)

@@ -64,6 +64,7 @@ export function registerWorkflowRoutes(host: RouteHost, engine: WorkflowEngine, 
     register('run', 'GET', params => engine.getRun(params.get('id')))
     register('templates', 'POST', (_, body) =>
       engine.importTemplate(text(fields(body, ['document']).document, MAX_BODY, 'document')))
+    register('templates/save', 'POST', (_, body) => engine.saveTemplate(body))
     register('templates/export', 'GET', params => ({ document: engine.exportTemplateYaml(text(params.get('id'), 64, 'template id')) }))
     register('templates/delete', 'POST', (_, body) => engine.deleteTemplate(text(fields(body, ['id']).id, 64, 'template id')))
     register('settings', 'POST', (_, body) => engine.updateSettings(body))

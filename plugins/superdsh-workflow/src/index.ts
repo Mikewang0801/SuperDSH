@@ -7,7 +7,7 @@ import { registerWorkflowRoutes } from './routes.ts'
 import { WorkflowStore } from './store.ts'
 import { createNativeSubagentBridge } from './subagent-bridge.ts'
 import type { NativeRuntimeHost } from './subagent-bridge.ts'
-import type { WorkspaceOption } from './types.ts'
+import type { NativeRoute, WorkspaceOption } from './types.ts'
 
 export const name = 'superdsh-workflow'
 export const inject = ['webServer']
@@ -28,6 +28,12 @@ export function apply(ctx: Context): void {
       store: new WorkflowStore(dshPath('data', 'superdsh-workflow'), report),
       executor: createSimulatedStepExecutor(),
       nativeBridge: createNativeSubagentBridge(nativeHost),
+      getOrchestratorRoles: () => {
+        const service = lookup<{ getEffectiveRoles(): { planner: NativeRoute | null; executor: NativeRoute | null } }>('superdshOrchestrator')
+        if (!service) return { available: false }
+        const { planner, executor } = service.getEffectiveRoles()
+        return { available: Boolean(planner && executor), planner: planner ?? undefined, executor: executor ?? undefined }
+      },
       getWorkspaces: () => {
         const registry = (ctx as { get(name: string): unknown }).get('workspaceRegistry') as { list(): WorkspaceOption[] } | undefined
         return registry?.list().map(({ id, title, path }) => ({ id, title, path })) ?? []

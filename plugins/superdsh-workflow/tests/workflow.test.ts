@@ -72,6 +72,15 @@ test('reports require one marked block and a permitted outcome', () => {
   assert.throws(() => parseStepReport(pass, ['redo']))
   assert.throws(() => parseStepReport(`${pass}\n${pass}`, ['pass']))
 })
+test('marked reports accept four-space indentation, BOM and nested JSON fences', () => {
+  const json = JSON.stringify({ outcome: 'pass', summary: 'Verified' })
+  for (const output of [
+    '\uFEFF    ```superdsh-step-report\n' + json + '\n    ```',
+    ' <superdsh-step-report >\n    ```json\n' + json + '\n    ```\n </superdsh-step-report > ',
+  ]) assert.equal(parseStepReport(output, ['pass']).summary, 'Verified')
+  assert.throws(() => parseStepReport('<superdsh-step-report>' + json + '</superdsh-step-report><superdsh-step-report>', ['pass']))
+})
+
 test('missing report fails with a bounded log tail and permits manual retry', async t => {
   const { engine, cwd } = await fixture(t, async () => 'unmarked output')
   const started = await pick(engine, await start(engine, cwd))

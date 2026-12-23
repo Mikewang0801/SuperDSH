@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
 import { isAbsolute, relative, sep } from 'node:path'
-import { buildStepPrompt, createSimulatedStepExecutor, parseStepReport, probeRunners } from './adapters.ts'
+import { buildStepPrompt, createSimulatedStepExecutor, parseStepReport, probeRunners, validateStepReportObject } from './adapters.ts'
 import { RUN_ID, WorkflowStore } from './store.ts'
 import { BUILTIN_TEMPLATES } from './templates.ts'
 import { COMPLETE, RUNNER_IDS, edgeKey } from './types.ts'
 import type { NativeSubagentBridge } from './subagent-bridge.ts'
-import type { NativeStatus, ProviderStepResult, RunnerProber, StepExecutor, StepSelection, StepTransition, WorkflowRun, WorkflowSettings, WorkflowStatePayload, WorkflowStepDef, WorkflowTemplate, WorkspaceOption } from './types.ts'
+import type { NativeStatus, ProviderStepResult, RunnerProber, StepExecutor, StepSelection, StepTransition, WorkflowOrchestratorRoles, WorkflowRun, WorkflowSettings, WorkflowStatePayload, WorkflowStepDef, WorkflowTemplate, WorkspaceOption } from './types.ts'
 import { fields, parseWorkflowDocument, runnerId, selection, serializeWorkflowYaml, text, validateWorkflowTemplate } from './yaml.ts'
 
 export class WorkflowError extends Error {
@@ -23,6 +23,7 @@ interface EngineOptions {
   executor?: StepExecutor
   nativeBridge?: NativeSubagentBridge
   prober?: RunnerProber
+  getOrchestratorRoles?: () => WorkflowOrchestratorRoles
   getWorkspaces?: () => readonly WorkspaceOption[]
   allowedRoots?: readonly string[]
   now?: () => number
@@ -56,7 +57,9 @@ function storedRun(value: unknown): WorkflowRun | undefined {
       || !Array.isArray(run.turns) || run.turns.length > template.maxTotalTurns
       || run.turns.some(turn => !turn || !template.steps.some(step => step.id === turn.stepId) || turn.executionMode !== run.executionMode
          || (turn.providerName !== undefined && (run.executionMode !== 'provider' || turn.providerName !== 'spawn'))
-         || (turn.childSessionId !== undefined && (run.executionMode !== 'provider' || typeof turn.childSessionId !== 'string' || turn.childSessionId.length > 128)))
+         || (turn.childSessionId !== undefined && (run.executionMode !== 'provider' || typeof turn.childSessionId !== 'string' || turn.childSessionId.length > 128))
+         || (turn.parentSessionId !== undefined && (run.executionMode !== 'provider' || typeof turn.parentSessionId !== 'string'
+           || turn.parentSessionId.length === 0 || turn.parentSessionId.length > 128)))
       || !run.retries || typeof run.retries !== 'object' || Array.isArray(run.retries)
       || Object.values(run.retries).some(count => !Number.isSafeInteger(count) || count < 0)
       || (run.executionMode !== 'simulated' && run.executionMode !== 'provider')
@@ -137,12 +140,17 @@ export class WorkflowEngine {
     const native = await this.inspectNative()
     const runners = await probeRunners(this.settings, this.options.prober, native)
     return {
+      orchestratorRoles: this.orchestratorRoles(),
       templates: structuredClone([...this.templates.values()]), runners,
       nativeExecution: { available: native.available, defaultModel: native.defaultModel, reason: native.reason },
       workspaces: [...this.options.getWorkspaces?.() ?? []],
       runs: [...this.runs.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 100)
         .map(({ id, status, updatedAt, executionMode, template }) => ({ id, status, updatedAt, executionMode, templateName: template.name })),
     }
+  }
+  private orchestratorRoles(): WorkflowOrchestratorRoles {
+    try { return this.options.getOrchestratorRoles?.() ?? { available: false } }
+    catch { return { available: false } }
   }
   private async inspectNative(): Promise<NativeStatus> {
     if (this.settings.spawn?.enabled === false) return { available: false, reason: 'runner_disabled', spawnRegistered: false, supportsModelOverride: false, models: [] }
@@ -236,11 +244,16 @@ export class WorkflowEngine {
     const step = current(run)
     run.error = undefined
     if (step.agentPolicy === 'human') { run.status = 'waiting_input'; return }
-    const auto = step.agentPolicy === 'pinned' ? step.pinned : step.agentPolicy === 'follow_task' ? run.taskSelection : undefined
+    const isOrchestrated = step.agentPolicy === 'orchestrator_planner' || step.agentPolicy === 'orchestrator_executor'
+    const roles = isOrchestrated ? this.orchestratorRoles() : undefined
+    const route = step.agentPolicy === 'orchestrator_planner' ? roles?.planner : roles?.executor
+    const auto: StepSelection | undefined = step.agentPolicy === 'pinned' ? step.pinned
+      : step.agentPolicy === 'follow_task' ? run.taskSelection
+      : route ? { runnerId: run.executionMode === 'provider' ? 'spawn' : 'dsh', provider: route.provider, model: route.model } : undefined
     if (auto) {
       try { await this.begin(run, auto); return } catch (error) {
-        if (!(error instanceof WorkflowError)) throw error
-        run.error = error.code
+        if (!(error instanceof WorkflowError) && !isOrchestrated) throw error
+        run.error = error instanceof WorkflowError ? error.code : 'model_unavailable'
       }
     }
     run.status = 'waiting_pick'
@@ -436,7 +449,13 @@ export class WorkflowEngine {
         const next = this.getRun(run.id)
         const turn = last(next)
         turn.providerName = result?.providerName
+        turn.parentSessionId = result?.parentSessionId
         turn.childSessionId = result?.childSessionId
+        if (result?.output) turn.logTail = result.output.slice(-4096)
+        else if (result?.structured !== undefined) {
+          try { turn.logTail = JSON.stringify(result.structured)?.slice(-4096) }
+          catch { /* Invalid structured output may fail serialization and report validation. */ }
+        }
         if (next.status === 'cancelled') {
           if (result?.teardownError) next.error = 'teardown_failed'
           if (turn.childSessionId || result?.teardownError) await this.commit(next)
@@ -444,8 +463,14 @@ export class WorkflowEngine {
         }
         turn.finishedAt = this.now()
         failure = result?.teardownError ? 'teardown_failed' : deadline.aborted ? 'step_timeout' : failure ?? result?.errorCode
-        if (!failure && result?.stopReason === 'completed' && result.output !== undefined) {
-          try { turn.report = parseStepReport(result.output, step.transitions.map(edge => edge.outcome)) } catch { failure = 'invalid_report' }
+        const allowed = step.transitions.map(edge => edge.outcome)
+        const fallback = result?.structuredFallbackCandidate === true && result.errorCode === 'provider_step_failed'
+        if ((!failure && result?.stopReason === 'completed') || (fallback && failure === 'provider_step_failed' && !deadline.aborted)) {
+          try {
+            if (result?.structured !== undefined) turn.report = validateStepReportObject(result.structured, allowed)
+            else if (result?.output !== undefined) turn.report = parseStepReport(result.output, allowed)
+            failure = turn.report ? undefined : 'invalid_report'
+          } catch { failure = 'invalid_report' }
         }
         if (failure || !turn.report) { next.status = 'failed'; next.error = turn.error = failure ?? 'invalid_report' }
         else if (step.reviewGate === 'human_review') next.status = 'waiting_review'

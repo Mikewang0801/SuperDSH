@@ -54,10 +54,18 @@ export function buildStepPrompt({ task, step, prior, feedback }: {
 }
 export function parseStepReport(output: string, allowedOutcomes: readonly string[]): StepReport {
   if (Buffer.byteLength(output) > 256 * 1024) throw new Error('Step output too large')
-  const matches = [...output.matchAll(/^```superdsh-step-report[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*\r?$/gmu),
-    ...output.matchAll(/<superdsh-step-report>([\s\S]*?)<\/superdsh-step-report>/gu)]
-  if (matches.length !== 1) throw new Error('Expected exactly one marked step report')
-  const row = fields(JSON.parse(matches[0]![1]!), ['outcome', 'summary', 'deliverables', 'notes'])
+  const source = output.replace(/^\uFEFF/u, '')
+  const fences = [...source.matchAll(/^ {0,4}```superdsh-step-report[ \t]*\r?\n([\s\S]*?)\r?\n {0,4}```[ \t]*\r?$/gmu)]
+  const tags = [...source.matchAll(/<superdsh-step-report\s*>([\s\S]*?)<\/superdsh-step-report\s*>/gu)]
+  const openings = [...source.matchAll(/^ {0,4}```superdsh-step-report[ \t]*\r?$|<superdsh-step-report\s*>/gmu)]
+  const matches = [...fences, ...tags]
+  if (matches.length !== 1 || openings.length !== 1) throw new Error('Expected exactly one marked step report')
+  const marked = matches[0]![1]!.trim()
+  const inner = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n {0,4}```$/u.exec(marked)
+  return validateStepReportObject(JSON.parse(inner?.[1] ?? marked), allowedOutcomes)
+}
+export function validateStepReportObject(value: unknown, allowedOutcomes: readonly string[]): StepReport {
+  const row = fields(value, ['outcome', 'summary', 'deliverables', 'notes'])
   if (typeof row.outcome !== 'string' || !allowedOutcomes.includes(row.outcome)) throw new Error('Invalid report outcome')
   const report: StepReport = { outcome: row.outcome, summary: text(row.summary, 4000, 'summary') }
   if (row.deliverables !== undefined) {
