@@ -1,59 +1,59 @@
 {
-  "version": "2026.12.20.4",
+  "version": "2026.12.23.0",
   "repositoryUrl": "https://github.com/Mikewang0801/SuperDSH",
   "zh": {
-    "headline": "更新：新增多模型工作流工作台、融合 DSH 0.3.0-rc.4 内核与电脑操作",
+    "headline": "更新：新增双模型编排器（模式 C）与工作流工作台 v2 全面升级",
     "starLabel": "去 GitHub 点亮 Star",
     "dismissLabel": "知道了",
     "closeLabel": "关闭",
     "items": [
       {
         "badge": "NEW",
-        "title": "侧边栏新增「工作流」多模型编排工作台",
-        "description": "全新内置 superdsh-workflow 插件，提供可视化 DAG 流程图、按步骤选模型、强制换模型交叉复核、人工审批与限次退回以及 YAML 导入导出；默认安全模拟预览，支持显式开启 SuperDSH 原生 Spawn 真实执行（带宿主委派深度上限、沙箱与审批边界校验、取消回收和工作区并发锁）。"
+        "title": "新增「编排器」双模型协同插件（superdsh-orchestrator）",
+        "description": "对标反重力编排器体验：在独立「编排器」设置页配置高阶编排模型与快速执行模型，支持聊天输入框模型菜单单次对话覆盖、规划 ↔ 执行 ↔ 审阅自动热切、人工确认计划门与最大往返保护，并支持将子代理默认执行模型联动到执行模型（模式 C）。"
+      },
+      {
+        "badge": "NEW",
+        "title": "工作流工作台 v2：默认真实执行、编排器模板与子会话直达",
+        "description": "原生 SuperDSH Spawn 就绪时默认选用并记住真实执行模式；新增「编排器双模型交付」内置模板自动绑定双模型路线；补齐原生步骤原始输出尾部（logTail）与结构化回报提取，点击子会话 ID 可直达查看实时过程。"
       },
       {
         "badge": "!!",
-        "title": "同步 DeepSeek Harness 0.3.0-rc.4 内核与电脑操作",
-        "description": "融合上游 v2026.12.19.0 核心更新，默认开启电脑操作（Computer Use）与审批计时，补齐 macOS 电脑操作辅助组件、预览窗口拖拽优化，以及独立代理与目标保护正式功能。"
-      },
-      {
-        "badge": "!!",
-        "title": "融合 dsh-purge 1.8.16、REA 7.2.0 与 Seep 345 篇逆向参考库",
-        "description": "升级中文拒答识别、末臂救援与逆向分析工具链，完整保留 SuperDSH 七大模式、Kettu 风格 Token 看板、8 大自定义 API 模板、零密钥语音交互与社区插件市场。"
+        "title": "重构 DAG 流程图排版并新增可视化步骤编辑器",
+        "description": "重排回环泳道与退回计数标签彻底消除重叠与顶部裁切，补充节点状态色标与模型徽章；右侧步骤检查器支持直接编辑节点提示词、模型策略与退回次数上限，并另存为自定义模板。"
       },
       {
         "badge": "FIX",
-        "title": "多平台修复与 SuperDSH 新版蓝青欢迎页",
-        "description": "合入个人资料 403 余额兜底与多币种优先、Linux 自定义标题栏与安装权限修复、历史预览防遮挡修复，并结合流墨动画重塑 SuperDSH 专属蓝青渐变徽标与字标首次欢迎页。"
+        "title": "插件构建零弃用警告与文档同步",
+        "description": "全量 8 个定制插件构建配置迁移至 tsdown deps.neverBundle（弃用警告清零），同步更新 SUPERDSH.md 插件清单与上游逐条 git cherry-pick 同步规范，上游核心包零污染。"
       }
     ]
   },
   "en": {
-    "headline": "What's New: Multi-Model Workflow Workspace & DSH 0.3.0-rc.4 Kernel Fusion",
+    "headline": "What's New: Dual-Model Orchestrator (Mode C) & Workflow Workspace v2",
     "starLabel": "Star on GitHub",
     "dismissLabel": "Got it",
     "closeLabel": "Close",
     "items": [
       {
         "badge": "NEW",
-        "title": "Built-In Multi-Model Workflow Workspace",
-        "description": "Adds the superdsh-workflow plugin with a visual DAG canvas, per-step model selection, cross-model review constraints, human approval gates, bounded return loops, and YAML import/export. Defaults to safe simulated preview with explicit opt-in for native SuperDSH Spawn execution under sandbox, approval, depth, and workspace-lock guards."
+        "title": "Built-In Dual-Model Orchestrator (superdsh-orchestrator)",
+        "description": "Adds an Orchestrator settings page to pair a stronger planner/reviewer model with a faster executor model, per-conversation overrides in the composer model menu, automatic planning/executing/reviewing handoffs with optional plan approval gates and round limits, plus Mode C subagent default model sync."
+      },
+      {
+        "badge": "NEW",
+        "title": "Workflow Workspace v2: Real Execution by Default & Child Session Jump",
+        "description": "Defaults to and remembers Real Execution (SuperDSH Spawn) when available, adds a built-in Dual-Model Orchestrator Delivery template, preserves raw output tails (logTail) even on invalid reports, improves structured report extraction, and lets you open child sessions directly."
       },
       {
         "badge": "!!",
-        "title": "DeepSeek Harness 0.3.0-rc.4 Kernel & Computer Use",
-        "description": "Integrates upstream v2026.12.19.0 kernel upgrades including default-on Computer Use with approval timers, macOS Computer Use helper packaging fixes, preview window improvements, and graduated proxy and target protection."
-      },
-      {
-        "badge": "!!",
-        "title": "dsh-purge 1.8.16, REA 7.2.0 & 345 Seep References",
-        "description": "Upgrades refusal detection and reverse-engineering references while keeping all SuperDSH 7 modes, Kettu-style usage dashboard, 8 custom API templates, browser-native voice tools, and community plugin marketplace."
+        "title": "Redesigned DAG Canvas & Visual Step Editor",
+        "description": "Rebuilds loop routing lanes and retry badge layout to eliminate overlaps and clipping, adds node status styling and model badges, and lets you edit prompts, model policies, and retry limits in the step inspector and save custom templates."
       },
       {
         "badge": "FIX",
-        "title": "Cross-Platform Fixes & SuperDSH Branded Welcome Scene",
-        "description": "Includes wallet balance 403 fallback and active-currency priority, Linux custom titlebar and package permission fixes, history preview overlap fixes, and a SuperDSH blue-cyan branded emblem and metallic wordmark on the new welcome scene."
+        "title": "Zero-Warning Plugin Builds & Updated Documentation",
+        "description": "Migrates all 8 custom plugin tsdown configs to deps.neverBundle with zero deprecation warnings, updates SUPERDSH.md with the 8-plugin inventory and cherry-pick upstream policy, and keeps upstream core packages untouched."
       }
     ]
   }
