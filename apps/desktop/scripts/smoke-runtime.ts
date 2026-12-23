@@ -313,8 +313,9 @@ export function apply(ctx) {
         '',
       ].join('\n'),
     )
+    const hostReadyTimeoutMs = emulatedX64 ? 300_000 : 120_000
     const ready = await Promise.race([host.start(), new Promise<never>((_, reject) => {
-      timer = setTimeout(() => { reject(new Error(`desktop runtime: Host readiness exceeded 120 seconds${host.stderrTail() === '' ? '' : `: ${host.stderrTail()}`}`)) }, 120_000)
+      timer = setTimeout(() => { reject(new Error(`desktop runtime: Host readiness exceeded ${String(hostReadyTimeoutMs / 1000)} seconds${host.stderrTail() === '' ? '' : `: ${host.stderrTail()}`}`)) }, hostReadyTimeoutMs)
     })])
     clearTimeout(timer)
     const cookie = ready.authenticationCookie
@@ -322,7 +323,7 @@ export function apply(ctx) {
     if (response.status !== 200 || !(await response.text()).includes('<html')) {
       throw new Error('desktop runtime: packaged frontend smoke failed')
     }
-    const smokeDeadline = Date.now() + 30_000
+    const smokeDeadline = Date.now() + (emulatedX64 ? 90_000 : 30_000)
     let pluginResponse = await fetch(new URL('/desktop-smoke', ready.url), { headers: { cookie } })
     let pluginBody = await pluginResponse.text()
     while (pluginResponse.status === 404 && Date.now() < smokeDeadline) {
@@ -334,7 +335,7 @@ export function apply(ctx) {
       const tail = host.stderrTail()
       throw new Error(`desktop runtime: smoke plugin did not serve its readiness response (HTTP ${pluginResponse.status})${tail === '' ? '' : `\n${tail}`}`)
     }
-    const presetResponse = await fetch(new URL('/desktop-smoke-presets', ready.url), { headers: { cookie }, signal: AbortSignal.timeout(30000) })
+    const presetResponse = await fetch(new URL('/desktop-smoke-presets', ready.url), { headers: { cookie }, signal: AbortSignal.timeout(emulatedX64 ? 90_000 : 30_000) })
     if (!presetResponse.ok) throw new Error(`desktop runtime: preset inspection failed: ${await presetResponse.text()}`)
     const row = z.object({ id: z.string(), broken: z.string().optional() })
     const { registered: presets, selectable } = z.object({
@@ -362,11 +363,11 @@ export function apply(ctx) {
       throw new Error(`desktop runtime: unexpected or unavailable selectable mode, or incorrect default: ${JSON.stringify({ modeReport, missingSuperdsh, reasons })}`)
     }
     if (!modeReport.matches) throw new Error(`desktop runtime: incomplete DSHU product roster: ${JSON.stringify(modeReport)}`)
-    const distribution = await fetch(new URL('/desktop-smoke-distribution', ready.url), { headers: { cookie }, signal: AbortSignal.timeout(30000) })
+    const distribution = await fetch(new URL('/desktop-smoke-distribution', ready.url), { headers: { cookie }, signal: AbortSignal.timeout(emulatedX64 ? 90_000 : 30_000) })
     if (!distribution.ok) throw new Error('desktop runtime: distribution inspection failed')
     z.object({ nativeAnalysis: z.literal(true) }).parse(await distribution.json())
     const attachments = await fetch(new URL('/desktop-smoke-attachments', ready.url), {
-      headers: { cookie }, signal: AbortSignal.timeout(120_000),
+      headers: { cookie }, signal: AbortSignal.timeout(emulatedX64 ? 240_000 : 120_000),
     })
     if (!attachments.ok) throw new Error(`desktop runtime: attachment round-trip failed: ${await attachments.text()}`)
     const probe = z.object({
@@ -377,14 +378,14 @@ export function apply(ctx) {
     assertAttachmentProbe(probe)
     console.log('desktop runtime: image normalization, request image and file attachment round-trip passed')
     const installation = await fetch(new URL('/desktop-smoke-install', ready.url), {
-      headers: { cookie }, signal: AbortSignal.timeout(120_000),
+      headers: { cookie }, signal: AbortSignal.timeout(emulatedX64 ? 240_000 : 120_000),
     })
     const installationResult = await installation.text()
     const installed = await fetch(new URL('/desktop-smoke-installed', ready.url), { headers: { cookie } })
     if (!installation.ok || !installed.ok || await installed.text() !== 'installed plugin ready') {
       throw new Error(`desktop runtime: bundled pnpm plugin installation failed: ${installationResult}`)
     }
-    const skills = await fetch(new URL('/desktop-smoke-skills', ready.url), { headers: { cookie }, signal: AbortSignal.timeout(120_000) })
+    const skills = await fetch(new URL('/desktop-smoke-skills', ready.url), { headers: { cookie }, signal: AbortSignal.timeout(emulatedX64 ? 240_000 : 120_000) })
     if (!skills.ok) throw new Error(`desktop runtime: Office skill loading failed: ${await skills.text()}`)
     const loadedSkills = await skills.json() as { name: string; bytes: number }[]
     assertOfficeSkillsLoadable(loadedSkills)
