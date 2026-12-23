@@ -10,13 +10,17 @@ async function request<T>(path: string, signal?: AbortSignal, body?: unknown): P
     { cause: typeof data?.message === 'string' ? data.message : undefined })
   return data as T
 }
+
 export const api = {
   state: (signal?: AbortSignal) => request<WorkflowStatePayload>('state', signal),
   run: (id: string, signal?: AbortSignal) => request<WorkflowRun>(`run?id=${encodeURIComponent(id)}`, signal),
   probe: (signal?: AbortSignal) => request<RunnerProbeInfo[]>('runners/probe', signal),
   exportFlow: (id: string, signal?: AbortSignal) => request<{ document: string }>(`templates/export?id=${encodeURIComponent(id)}`, signal),
   importFlow: (document: string, signal?: AbortSignal) => request<WorkflowTemplate>('templates', signal, { document }),
-  start: (input: { templateId: string; cwd: string; task: string; executionMode?: ExecutionMode }, signal?: AbortSignal) => request<WorkflowRun>('runs/start', signal, input),
+  saveTemplate: (template: WorkflowTemplate, signal?: AbortSignal) => request<WorkflowTemplate>('templates/save', signal, template),
+  deleteTemplate: (id: string, signal?: AbortSignal) => request<{ ok: true }>('templates/delete', signal, { id }),
+  start: (input: { templateId: string; cwd: string; task: string; executionMode?: ExecutionMode }, signal?: AbortSignal) =>
+    request<WorkflowRun>('runs/start', signal, input),
   action: (name: 'pick' | 'review' | 'input' | 'cancel' | 'retry', run: WorkflowRun, signal?: AbortSignal, data?: object) =>
     request<WorkflowRun>(`runs/${name}`, signal, { id: run.id, revision: run.revision, ...data }),
 }
