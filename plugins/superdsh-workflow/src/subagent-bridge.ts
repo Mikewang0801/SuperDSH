@@ -50,6 +50,8 @@ interface NativePresetsService {
 export interface NativeRuntimeHost {
   getAgents(): NativeAgentsService | undefined
   getSubagents(): NativeSubagentsService | undefined
+  /** Return the underlying identity of a context-bound service view. */
+  serviceIdentity(service: object): object
   getLlm(): NativeLlmService | undefined
   getDefaultModel(): { currentSelection(): NativeRoute } | undefined
   getPresets(): NativePresetsService | undefined
@@ -158,6 +160,8 @@ export function createNativeSubagentBridge(host: NativeRuntimeHost): NativeSubag
       const { provider, model } = await resolveSelection(request.selection)
       const runtime = admission()
       subagents = runtime.subagents
+      const agentsIdentity = host.serviceIdentity(runtime.agents)
+      const subagentsIdentity = host.serviceIdentity(subagents)
       const presets = host.getPresets()
       let presetId: string | undefined
       if (presets) {
@@ -180,7 +184,8 @@ export function createNativeSubagentBridge(host: NativeRuntimeHost): NativeSubag
       })
       signal.throwIfAborted()
       const current = admission()
-      if (current.agents !== runtime.agents || current.subagents !== subagents || current.provider !== runtime.provider
+      if (host.serviceIdentity(current.agents) !== agentsIdentity
+        || host.serviceIdentity(current.subagents) !== subagentsIdentity || current.provider !== runtime.provider
         || current.agents.get(parent.agent.id) !== parent.agent) throw routeError('provider_runner_unavailable')
       usedOutputSchema = current.provider.capabilities?.outputSchema === true
       const outputSchema = usedOutputSchema ? {

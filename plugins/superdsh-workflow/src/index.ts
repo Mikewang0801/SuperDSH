@@ -1,3 +1,4 @@
+import { symbols } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
 import { dshPath } from '@deepseek-ai/dsh-home-paths'
 import type {} from '@deepseek-ai/dsh-host-webserver'
@@ -18,6 +19,10 @@ export function apply(ctx: Context): void {
     const nativeHost: NativeRuntimeHost = {
       getAgents: () => lookup('agents'),
       getSubagents: () => lookup('subagents'),
+      serviceIdentity: service => {
+        const original: unknown = Reflect.get(service, symbols.original)
+        return original !== null && (typeof original === 'object' || typeof original === 'function') ? original : service
+      },
       getLlm: () => lookup('llm'),
       getDefaultModel: () => lookup('agentDefaultModel'),
       getPresets: () => lookup('agentPresets'),

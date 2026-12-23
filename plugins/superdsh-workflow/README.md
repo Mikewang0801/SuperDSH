@@ -1,6 +1,6 @@
 # SuperDSH workflow
 
-The workspace runs simulated previews or trusted in-process `spawn` steps. Real runs require a registered workspace, an available model route, and the Host sandbox and approval services. A run retains its workspace lock until activation and descendant teardown finish.
+The workspace runs simulated previews or trusted in-process `spawn` steps. Real runs require a registered workspace, an available model route, and the Host sandbox and approval services. Before starting the child, admission confirms that the underlying Cordis services, Spawn provider, and registered parent still belong to the same startup. A run retains its workspace lock until activation and descendant teardown finish.
 
 The built-in dual-model delivery template uses the orchestrator's configured planner for planning and review and its executor for implementation and verification. An unavailable route presents a model picker. The planning gate and final acceptance are user decisions.
 

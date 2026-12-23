@@ -113,9 +113,10 @@ export async function apply(ctx: Context): Promise<void> {
               const answer = await questions.ask({
                 agent, signal, questions: [{
                   id: reviewId, header: 'Plan review', question: 'Approve the plan and hand it to the execution model?',
-                  detail: verification ? plan + '\n\nVerification\n\n' + verification : plan,
+                  detail: verification ? plan + '\n\n## Verification\n\n' + verification : plan,
                   options: [{ label: approve }, { label: 'Revise plan' }],
-                  intent: { kind: 'plan-review', approve, callId: exec.callId },
+                  // The temporary review preview renders this detail, including verification.
+                  intent: { kind: 'plan-review', approve },
                 }],
               })
               signal.throwIfAborted()

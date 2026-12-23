@@ -40,11 +40,20 @@ function fake(options: {
   depth?: number; permission?: boolean; local?: boolean; rejectPreset?: boolean;
   reason?: string; output?: string; outputSchema?: boolean; structured?: unknown; omitDiagnostic?: boolean; failDispose?: boolean; blockDispose?: Promise<void>;
   blockStart?: Promise<void>; holdResult?: boolean; afterStart?: () => void;
+  traceServices?: boolean; replaceDuringCreate?: 'agents' | 'subagents';
 } = {}) {
   const calls: string[] = []
   const errors: string[] = []
   const specs: Spec[] = []
   const live = new Map<string, { id: string }>()
+  const originals = new WeakMap<object, object>()
+  const view = <T extends object>(service: T): T => {
+    if (!options.traceServices) return service
+    const proxy = new Proxy(service, {})
+    originals.set(proxy, service)
+    return proxy
+  }
+  let parentCreated = false
   const entries: Record<string, string[]> = { primary: ['team/model-a'], second: ['team/model-b', 'common'], third: ['common'] }
   const provider = { name: 'spawn', inheritsParentContext: false,
     capabilities: { agentOptions: true, depthLimit: true, outputSchema: options.outputSchema }, prepareContinuable: options.local === false ? undefined : () => ({}) }
@@ -57,6 +66,7 @@ function fake(options: {
       await input.setup?.({})
       input.signal.throwIfAborted()
       const agent = { id: input.sessionId }; live.set(agent.id, agent)
+      parentCreated = true
       return { agent, async dispose() { calls.push('parent.dispose'); live.delete(agent.id) } }
     },
   }
@@ -86,7 +96,10 @@ function fake(options: {
     async drainDescendants(parents) { assert.equal(parents.length, 1); assert.equal(live.get(parents[0]!.id), parents[0]); calls.push('drain') },
   }
   const host: NativeRuntimeHost = {
-    getAgents: () => agents, getSubagents: () => subagents,
+    getAgents: () => view(parentCreated && options.replaceDuringCreate === 'agents' ? { ...agents } : agents),
+    getSubagents: () => view(parentCreated && options.replaceDuringCreate === 'subagents'
+      ? { ...subagents, async drainDescendants() { calls.push('replacement.drain') } } : subagents),
+    serviceIdentity: service => originals.get(service) ?? service,
     getLlm: () => ({ listProviders: () => Object.keys(entries).map(id => ({ id })),
       async listModels(id) { return (entries[id] ?? []).map(id => ({ id, name: id })) },
       async isModelInCatalog(provider, model) { return entries[provider]?.includes(model) === true },
@@ -145,6 +158,26 @@ test('native workflow persists exact routes, approvals and child IDs, retaining 
   assert.deepEqual(reopened.getRun(done.id), JSON.parse(JSON.stringify(done)))
   await reopened.dispose()
 })
+
+test('native admission accepts fresh views of the same services', async t => {
+  const { bridge, calls, specs } = fake({ traceServices: true, outputSchema: true, structured: { outcome: 'pass', summary: 'Checked' } })
+  const { engine, cwd } = await fixture(t, bridge)
+  const next = await wait(engine, await pick(engine, await engine.startRun(body(cwd))), 'waiting_pick')
+  assert.equal(next.turns[0]?.report?.summary, 'Checked')
+  assert.equal(specs.length, 1)
+  assert.deepEqual(calls.slice(-4), ['start', 'activation.dispose', 'drain', 'parent.dispose'])
+})
+
+for (const service of ['agents', 'subagents'] as const) {
+  test(`native admission rejects a replaced ${service} service and cleans up the original parent`, async t => {
+    const { bridge, calls, specs } = fake({ traceServices: true, replaceDuringCreate: service })
+    const { engine, cwd } = await fixture(t, bridge)
+    const failed = await wait(engine, await pick(engine, await engine.startRun(body(cwd))), 'failed')
+    assert.equal(failed.error, 'provider_runner_unavailable')
+    assert.equal(specs.length, 0)
+    assert.deepEqual(calls.slice(-2), ['drain', 'parent.dispose'])
+  })
+}
 
 test('route validation supports slash IDs and rejects ambiguous or invalid choices', async () => {
   const { bridge } = fake()
