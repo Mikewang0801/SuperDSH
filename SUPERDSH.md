@@ -2,7 +2,7 @@
 
 **SuperDSH** 是基于上游 [Water-Run/deepseek-harness-uncensored](https://github.com/Water-Run/deepseek-harness-uncensored) 构建的个人增强分支版本。整体采用**独立插件化架构（路线 A）**：新增定制功能均以 `plugins/` 下的双端 Cordis 插件或最小必要补丁实现，不改写上游核心引擎与原生 `README.md`，便于后续无冲突同步上游更新，也可随时作为迁移至全新独立 `superdsh` 发行仓库并制作多平台下载安装包的参考基线。
 
-## 一、全部定制能力清单
+## 一、八个定制插件
 
 | 模块 | 位置 | 核心能力说明 |
 | --- | --- | --- |
@@ -10,24 +10,29 @@
 | 2. 移动端远程控制 | `plugins/agents-anywhere-bridge` | 通过 Agents Anywhere 桥接插件实现手机端配对与远程会话控制 |
 | 3. SuperDSH 品牌视觉 | `plugins/superdsh-brand` | 定制 `SuperDSH UNCENSORED` 几何标志与侧边栏字体标识 |
 | 4. 扩展对话模式 | `plugins/superdsh-presets` | 在上游 缺省 / 网安 / 逆向 / 写作 基础外，扩展 **研究**、**审查**、**闲聊** 模式与专属提示词预设 |
-| 5. 侧边栏跨会话搜索 | `packages/bundle/web-app/cordis.patch.yml` | Web 组合激活 `session-query-sqlite`（`openAt: first-search` 惰性加载），支持侧边栏跨会话正文检索 |
-| 6. 多模型模板与筛选 | `packages/client/ui-settings-models` | 模型设置页支持 OpenAI / Anthropic / Gemini / Ollama 等自定义 API 模板快填，以及目录服务商筛选 |
-| 7. Kettu 风格用量看板 | `plugins/superdsh-usage` | 基于真实本地会话日志与 `sessionQuery` 聚合的跨会话 Token / 请求 / 费用 / 缓存命中可视化仪表盘，支持导出 JSON 与 CSV |
-| 8. 浏览器原生语音输入与朗读 | `plugins/superdsh-voice` | 输入框 `Alt+V` 原生语音识别与助手回复文本清洗 / 分句 / 倍速 / 暂停朗读，零云端密钥即可运行 |
+| 5. Kettu 风格用量看板 | `plugins/superdsh-usage` | 基于真实本地会话日志与 `sessionQuery` 聚合的跨会话 Token / 请求 / 费用 / 缓存命中可视化仪表盘，支持导出 JSON 与 CSV |
+| 6. 浏览器原生语音输入与朗读 | `plugins/superdsh-voice` | 输入框 `Alt+V` 原生语音识别与助手回复文本清洗 / 分句 / 倍速 / 暂停朗读，零云端密钥即可运行 |
+| 7. 工作流工作台 v2 | `plugins/superdsh-workflow` | 配置步骤与返工路径，另存为自定义模板，通过原生 Spawn 执行并查看结构化回报、输出尾部和子会话 |
+| 8. 双模型编排器 | `plugins/superdsh-orchestrator` | 在根会话中将规划、审阅和执行路由给各自的模型，支持执行前人工确认、按会话覆盖模型及子代理默认路由联动 |
+
+Web 组合通过 `session-query-sqlite` 提供侧边栏跨会话正文检索。模型设置页提供 OpenAI、Anthropic、Gemini、Ollama 等自定义 API 模板和服务商筛选。
 
 ## 二、日常开发、构建与测试命令
 
 所有定制插件需在启动或打包前先完成双端产物编译（Host ESM 与 Client CJS）：
 
 ```bash
-# 1. 一键全量构建全部定制插件（dsh-community-market / bridge / brand / presets / usage / voice）
+# 1. 生成基础产物并构建八个定制插件
+pnpm run build:artifacts
 pnpm run build:plugins
 
-# 2. 校验 TypeScript 路径别名完整性
+# 2. 校验 TypeScript 路径别名和八个插件的打包清单
 pnpm run verify-tsconfig-paths
+pnpm run verify:superdsh-pack
 
-# 3. 启动本地 Web 预览（建议使用独立测试主目录隔离本地状态）
-pnpm run dsh web --no-open --host 127.0.0.1 --port 58612
+# 3. 使用独立主目录启动本地 Web 预览
+preview_home="$(mktemp -d)"
+DSH_UNCENSORED_HOME="$preview_home" pnpm run dsh web --no-open --host 127.0.0.1 --port 58612
 ```
 
 推荐在串行、有限内存配置下分别执行核心定制测试：
@@ -48,15 +53,7 @@ pnpm exec vitest run scripts/optional-bundles.spec.ts --maxWorkers=1
 
 ## 三、上游更新同步方法
 
-保持本地 `upstream` 指向原仓库，`origin` 指向你的个人分支仓库，可随时变基合并上游新特性：
-
-```bash
-git fetch upstream
-git checkout superdsh
-git rebase upstream/main
-pnpm install --prefer-offline
-pnpm run build:plugins
-```
+本地 `upstream` 指向原仓库，`origin` 指向 SuperDSH 仓库。获取上游版本后逐条审核候选提交，在当前维护分支用 `git cherry-pick` 引入选定改动。需要适配插件接口时使用 `git cherry-pick -n`，核对修改后提交，保留原作者署名并记录上游版本和源提交。禁止整树合并或对上游分支执行 rebase，也禁止向发行仓库推送上游标签。按内核跟进策略记录取舍并运行相应验收。 [内核跟进策略](.agents/requirements/2026-12-01-kernel-tracking-policy.md)
 
 ## 四、后续独立仓库多平台安装包制作参考
 
@@ -68,9 +65,10 @@ pnpm run build:plugins
 
 ```bash
 pnpm install --frozen-lockfile
+pnpm run build:artifacts
 pnpm run build:plugins
-pnpm run build:lib
 pnpm run verify-tsconfig-paths
+pnpm run verify:superdsh-pack
 ```
 
 > 若仅先验证目录打包结构，可在 `apps/desktop/scripts/package-target.ts` 阶段检查最终产物目录，确保 `plugins/*/lib/{index.js,client.js}` 已完整落盘并包含在工作区打包清单内。
