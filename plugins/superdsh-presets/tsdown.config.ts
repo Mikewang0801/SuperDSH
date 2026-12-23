@@ -7,6 +7,6 @@ export default defineConfig({
   outDir: 'lib',
   clean: true,
   dts: false,
-  external: ['@deepseek-ai/cordis', '@deepseek-ai/dsh-agent-preset-registry'],
+  deps: { neverBundle: ['@deepseek-ai/cordis', '@deepseek-ai/dsh-agent-preset-registry'] },
   outputOptions: { entryFileNames: 'index.js' },
 })

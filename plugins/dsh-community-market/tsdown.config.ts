@@ -14,7 +14,7 @@ export default defineConfig({
     dts: false,
     clean: false,
     sourcemap: true,
-    external: [
+    deps: { neverBundle: [
       'react',
       'react/jsx-runtime',
       'react-dom',
@@ -27,7 +27,7 @@ export default defineConfig({
       '@deepseek-ai/dsh-client-ui-settings/client',
       '@deepseek-ai/dsh-client-ui-sidebar/client',
       '@deepseek-ai/dsh-client-ui-slots',
-    ],
+    ] },
     outputOptions: {
       entryFileNames: 'client.js',
       banner: `window.__ModuleLoader__.load({ id: ${JSON.stringify(PACKAGE_NAME)}, factory: (require) => {`,

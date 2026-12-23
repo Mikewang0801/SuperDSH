@@ -7,7 +7,7 @@ export default defineConfig([{
   outDir: 'lib',
   clean: true,
   dts: false,
-  external: ['@deepseek-ai/cordis'],
+  deps: { neverBundle: ['@deepseek-ai/cordis'] },
   outputOptions: { entryFileNames: 'index.js' },
 }, {
   entry: { client: 'src/client/index.tsx' },
@@ -20,12 +20,12 @@ export default defineConfig([{
   clean: false,
   dts: false,
   sourcemap: true,
-  external: [
+  deps: { neverBundle: [
     'react', 'react/jsx-runtime', '@deepseek-ai/cordis',
     '@deepseek-ai/dsh-client-ui-renderer/client',
     '@deepseek-ai/dsh-client-ui-sidebar/client',
     '@deepseek-ai/dsh-client-ui-conversation/client',
-  ],
+  ] },
   outputOptions: {
     entryFileNames: 'client.js',
     banner: 'window.__ModuleLoader__.load({ id: "superdsh-brand", factory: (require) => {',

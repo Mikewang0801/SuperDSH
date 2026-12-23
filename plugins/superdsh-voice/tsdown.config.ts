@@ -8,12 +8,12 @@ export default defineConfig([
     outDir: 'lib',
     clean: true,
     dts: false,
-    external: [
+    deps: { neverBundle: [
       '@deepseek-ai/cordis',
       '@deepseek-ai/dsh-host-webserver',
       '@deepseek-ai/dsh-session',
       '@deepseek-ai/dsh-session-query',
-    ],
+    ] },
     outputOptions: { entryFileNames: 'index.js' },
   },
   {
@@ -27,7 +27,7 @@ export default defineConfig([
     clean: false,
     dts: false,
     sourcemap: true,
-    external: [
+    deps: { neverBundle: [
       'react',
       'react/jsx-runtime',
       '@deepseek-ai/cordis',
@@ -37,7 +37,7 @@ export default defineConfig([
       '@deepseek-ai/dsh-client-ui-renderer/client',
       '@deepseek-ai/dsh-client-ui-settings/client',
       '@deepseek-ai/dsh-client-ui-slots/client',
-    ],
+    ] },
     outputOptions: {
       entryFileNames: 'client.js',
       banner: 'window.__ModuleLoader__.load({ id: "superdsh-voice", factory: (require) => {',
