@@ -263,12 +263,20 @@ export function WorkflowWorkspace({ t, openChildSession }: PropsRuntime<'main'> 
 
   const updateRun = (next: WorkflowRun) => {
     setRun(next)
+    const stepIndex = next.template.steps.findIndex(step => step.id === next.stepId)
+    const step = next.template.steps[stepIndex]
+    const completedSteps = new Set(next.turns.filter(turn => turn.finishedAt !== undefined && turn.report !== undefined).map(turn => turn.stepId)).size
     setState(current => current && {
       ...current,
-      runs: [
-        { id: next.id, status: next.status, updatedAt: next.updatedAt, templateName: next.template.name, executionMode: next.executionMode },
-        ...current.runs.filter(item => item.id !== next.id),
-      ].slice(0, 100),
+      runs: [{
+        id: next.id, status: next.status, createdAt: next.createdAt, updatedAt: next.updatedAt,
+        executionMode: next.executionMode, templateId: next.template.id, templateName: next.template.name,
+        task: next.task, cwd: next.cwd, stepId: next.stepId, stepTitle: step?.title ?? next.stepId,
+        stepIndex, totalSteps: next.template.steps.length, completedSteps,
+        activeStepStartedAt: next.status === 'running' ? next.turns.at(-1)?.startedAt : undefined,
+        sessionId: next.sessionId, origin: next.origin, summaryTitle: next.summaryTitle,
+        needsAttention: ['waiting_pick', 'waiting_review', 'waiting_input', 'failed'].includes(next.status),
+      }, ...current.runs.filter(item => item.id !== next.id)].slice(0, 100),
     })
   }
 

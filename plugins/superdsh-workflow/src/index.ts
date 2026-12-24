@@ -1,10 +1,14 @@
 import { symbols } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
 import { dshPath } from '@deepseek-ai/dsh-home-paths'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { createSimulatedStepExecutor } from './adapters.ts'
+import { registerWorkflowAgentTools } from './agent-tools.ts'
 import { WorkflowEngine } from './engine.ts'
 import { registerWorkflowRoutes } from './routes.ts'
+import { createSessionBridge } from './session-bridge.ts'
+import type { SessionBridgeHost } from './session-bridge.ts'
 import { WorkflowStore } from './store.ts'
 import { createNativeSubagentBridge } from './subagent-bridge.ts'
 import type { NativeRuntimeHost } from './subagent-bridge.ts'
@@ -29,10 +33,34 @@ export function apply(ctx: Context): void {
       hasPermissionBoundary: () => lookup('sandboxPolicy') !== undefined && lookup('approval') !== undefined,
       onError: report,
     }
+    const sessionHost: SessionBridgeHost = {
+      getSessionData: () => lookup('sessionData'),
+      getWorkspaceRegistry: () => lookup('workspaceRegistry'),
+      getSessionController: () => lookup('sessionController'),
+      getAgents: () => lookup('agents'),
+      getAgentPreset: async () => {
+        const presets = lookup<{ resolve(id?: string): Promise<{ id: string; broken?: string }> }>('agentPresets')
+        if (!presets) return undefined
+        try {
+          const preset = await presets.resolve(undefined)
+          return preset.broken === undefined ? preset.id : undefined
+        } catch { return undefined }
+      },
+      onError: report,
+    }
     const engine = new WorkflowEngine({
       store: new WorkflowStore(dshPath('data', 'superdsh-workflow'), report),
       executor: createSimulatedStepExecutor(),
       nativeBridge: createNativeSubagentBridge(nativeHost),
+      session: createSessionBridge(sessionHost),
+      validateChatSession: async sessionId => {
+        const controller = lookup<{ resolveAgent(id: SessionId): Promise<{ agent: unknown } | { error: unknown }> }>('sessionController')
+        if (!controller) return false
+        try {
+          const resolved = await controller.resolveAgent(SessionId(sessionId))
+          return 'agent' in resolved
+        } catch { return false }
+      },
       getOrchestratorRoles: () => {
         const service = lookup<{ getEffectiveRoles(): { planner: NativeRoute | null; executor: NativeRoute | null } }>('superdshOrchestrator')
         if (!service) return { available: false }
@@ -46,7 +74,16 @@ export function apply(ctx: Context): void {
       onError: report,
     })
     await engine.init()
+    const cleanups: (() => void)[] = []
+    cleanups.push(registerWorkflowAgentTools(ctx, engine, report))
+    cleanups.push(ctx.on('agent/disposed', ({ agent }) => {
+      void engine.cancelSessionRuns(agent.id).catch(report)
+    }))
     const unregister = registerWorkflowRoutes(ctx.webServer, engine, report)
-    return async () => { unregister(); await engine.dispose() }
+    return async () => {
+      unregister()
+      for (const stop of cleanups.reverse()) stop()
+      await engine.dispose()
+    }
   }, 'superdsh-workflow: runtime')
 }

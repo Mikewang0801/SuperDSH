@@ -46,6 +46,9 @@ export interface StepReport {
 }
 export type WorkflowRunStatus = 'running' | 'waiting_pick' | 'waiting_review' | 'waiting_input'
   | 'completed' | 'failed' | 'cancelled' | 'interrupted'
+export type WorkflowRunOrigin = 'workspace_panel' | 'chat'
+export type WorkflowSuggestionStatus = 'pending' | 'started' | 'dismissed' | 'superseded'
+export type WorkflowSuggestionSource = 'agent_tool' | 'slash_command' | 'action_card'
 export interface StepTurnRecord {
   stepId: string
   executionMode: ExecutionMode
@@ -76,7 +79,71 @@ export interface WorkflowRun {
   retries: Record<string, number>
   feedback?: string
   error?: string
+  sessionId?: string
+  origin?: WorkflowRunOrigin
+  summaryTitle?: string
+  suggestionId?: string
+  receiptInjectedAt?: number
 }
+export interface RunSummary {
+  id: string
+  status: WorkflowRunStatus
+  createdAt: number
+  updatedAt: number
+  executionMode: ExecutionMode
+  templateId: string
+  templateName: string
+  task: string
+  cwd: string
+  stepId: string
+  stepTitle: string
+  stepIndex: number
+  totalSteps: number
+  completedSteps: number
+  activeStepStartedAt?: number
+  sessionId?: string
+  origin?: WorkflowRunOrigin
+  summaryTitle?: string
+  needsAttention: boolean
+}
+export interface WorkflowSuggestionStepPreview {
+  id: string
+  title: string
+  agentPolicy: AgentPolicy
+  reviewGate?: 'none' | 'human_review'
+}
+export interface WorkflowSuggestion {
+  id: string
+  sessionId: string
+  cwd: string
+  templateId: string
+  templateName: string
+  title: string
+  task: string
+  executionMode: ExecutionMode
+  status: WorkflowSuggestionStatus
+  runId?: string
+  turn?: number
+  commandId?: string
+  source: WorkflowSuggestionSource
+  createdAt: number
+  updatedAt: number
+  stepsPreview: WorkflowSuggestionStepPreview[]
+  orchestratorRoles?: WorkflowOrchestratorRoles
+}
+export interface WorkflowStatePayload {
+  orchestratorRoles: WorkflowOrchestratorRoles
+  templates: WorkflowTemplate[]
+  runs: RunSummary[]
+  suggestions: WorkflowSuggestion[]
+  workspaces: WorkspaceOption[]
+  runners: RunnerProbeInfo[]
+  nativeExecution: Pick<NativeStatus, 'available' | 'defaultModel' | 'reason'>
+}
+export type WorkflowEvent =
+  | { kind: 'state' }
+  | { kind: 'run'; runId: string; sessionId?: string }
+  | { kind: 'suggestion'; suggestionId: string; sessionId: string }
 export interface NativeRoute { provider: string; model: string }
 export interface NativeModelOption extends NativeRoute { name: string }
 export interface NativeStatus {
@@ -101,23 +168,18 @@ export interface RunnerProbeInfo {
 }
 export type WorkflowSettings = Partial<Record<RunnerId, { enabled?: boolean; defaultModel?: string }>>
 export interface WorkspaceOption { id: string; title: string; path: string }
-export type RunSummary = Pick<WorkflowRun, 'id' | 'status' | 'updatedAt' | 'executionMode'> & { templateName: string }
 export interface WorkflowOrchestratorRoles { available: boolean; planner?: NativeRoute; executor?: NativeRoute }
-export interface WorkflowStatePayload {
-  orchestratorRoles: WorkflowOrchestratorRoles
-  templates: WorkflowTemplate[]
-  runs: RunSummary[]
-  workspaces: WorkspaceOption[]
-  runners: RunnerProbeInfo[]
-  nativeExecution: Pick<NativeStatus, 'available' | 'defaultModel' | 'reason'>
-}
 export interface StepExecution {
   step: WorkflowStepDef
   selection: StepSelection
   prompt: string
   signal: AbortSignal
 }
-export interface ProviderStepExecution extends StepExecution { runId: string; cwd: string }
+export interface ProviderStepExecution extends StepExecution {
+  runId: string
+  cwd: string
+  onActivated?: (info: { parentSessionId: string; childSessionId: string }) => void
+}
 export interface ProviderStepResult {
   providerName: 'spawn'
   parentSessionId?: string
@@ -131,6 +193,10 @@ export interface ProviderStepResult {
 }
 export type StepExecutor = (request: StepExecution) => Promise<string>
 export type RunnerProber = (binary: string) => Promise<boolean>
+export interface WorkflowSessionBridge {
+  ensureSummarySession(info: { cwd: string; title: string; task: string }): Promise<string | undefined>
+  injectReceipt(run: WorkflowRun): Promise<boolean>
+}
 export function edgeKey(stepId: string, edge: StepTransition): string {
   return `${stepId}:${edge.outcome}:${edge.targetStepId}`
 }

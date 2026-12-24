@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import type { WorkflowRun, WorkflowSettings, WorkflowTemplate } from './types.ts'
+import type { WorkflowRun, WorkflowSettings, WorkflowSuggestion, WorkflowTemplate } from './types.ts'
 
 export const RUN_ID = /^[A-Za-z0-9_-]{1,80}$/u
 export class WorkflowStore {
@@ -40,6 +40,7 @@ export class WorkflowStore {
   }
   readTemplates(): Promise<unknown> { return this.read(join(this.root, 'workflows.json')) }
   readSettings(): Promise<unknown> { return this.read(join(this.root, 'settings.json')) }
+  readSuggestions(): Promise<unknown> { return this.read(join(this.root, 'suggestions.json')) }
   readRun(id: string): Promise<unknown> { return this.read(this.runPath(id)) }
   async readRuns(): Promise<unknown[]> {
     let names: string[]
@@ -59,5 +60,6 @@ export class WorkflowStore {
   }
   writeTemplates(templates: WorkflowTemplate[]): Promise<void> { return this.write(join(this.root, 'workflows.json'), templates) }
   writeSettings(settings: WorkflowSettings): Promise<void> { return this.write(join(this.root, 'settings.json'), settings) }
+  writeSuggestions(suggestions: WorkflowSuggestion[]): Promise<void> { return this.write(join(this.root, 'suggestions.json'), suggestions) }
   writeRun(run: WorkflowRun): Promise<void> { return this.write(this.runPath(run.id), run) }
 }

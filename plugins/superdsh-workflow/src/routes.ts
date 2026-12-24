@@ -60,6 +60,36 @@ export function registerWorkflowRoutes(host: RouteHost, engine: WorkflowEngine, 
   }
   try {
     register('state', 'GET', () => engine.getState())
+    dispose.push(host.register({ kind: 'exact', path: PREFIX + 'events', auth: 'required', handler: async (req, res, peer) => {
+      const send = (status: number, body: unknown) => {
+        if (res.destroyed) return
+        res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+        res.end(JSON.stringify(body))
+      }
+      if (!workflowReadAllowed(req, host.port, peer)) { send(403, { code: 'forbidden' }); return }
+      if (req.method !== 'GET') { res.setHeader('Allow', 'GET'); send(405, { code: 'method_not_allowed' }); return }
+      res.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store',
+        'connection': 'keep-alive', 'x-content-type-options': 'nosniff', 'x-accel-buffering': 'no',
+      })
+      res.write('retry: 1000\n\n')
+      const unsubscribe = engine.subscribe(event => {
+        if (res.destroyed) return
+        res.write(`event: workflow\ndata: ${JSON.stringify(event)}\n\n`)
+      })
+      const heartbeat = setInterval(() => {
+        if (res.destroyed) { clearInterval(heartbeat); return }
+        res.write(': ping\n\n')
+      }, 25_000)
+      heartbeat.unref()
+      res.on('close', () => { clearInterval(heartbeat); unsubscribe() })
+    } }))
+    register('session/status', 'GET', params => engine.getSessionStatus(
+      text(params.get('sessionId'), 128, 'session id'),
+      params.get('runId') === null ? undefined : text(params.get('runId'), 80, 'run id'),
+    ))
+    register('suggestions/start', 'POST', (_, body) => engine.startSuggestion(body))
+    register('suggestions/dismiss', 'POST', (_, body) => engine.dismissSuggestion(body))
     register('runners/probe', 'GET', () => engine.probeRunners())
     register('run', 'GET', params => engine.getRun(params.get('id')))
     register('templates', 'POST', (_, body) =>

@@ -205,6 +205,9 @@ export function createNativeSubagentBridge(host: NativeRuntimeHost): NativeSubag
       })
       base.parentSessionId = parent.agent.id
       base.childSessionId = activation.childId
+      try {
+        request.onActivated?.({ parentSessionId: parent.agent.id, childSessionId: activation.childId })
+      } catch (error) { host.onError?.(error) }
       signal.removeEventListener('abort', abortStartup)
       // Only the exact activation owns post-publication cancellation. The race here
       // does not release the engine's lock: the finally block awaits teardown.
