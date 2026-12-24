@@ -1,59 +1,59 @@
 {
-  "version": "2026.12.23.1",
+  "version": "2026.12.24.0",
   "repositoryUrl": "https://github.com/Mikewang0801/SuperDSH",
   "zh": {
-    "headline": "更新：新增双模型编排器（模式 C）与工作流工作台 v2 全面升级",
+    "headline": "更新：工作流工作台 v3 — 左侧工作区任务入口、对话内工作流卡片与极简 UI 重构",
     "starLabel": "去 GitHub 点亮 Star",
     "dismissLabel": "知道了",
     "closeLabel": "关闭",
     "items": [
       {
         "badge": "NEW",
-        "title": "新增「编排器」双模型协同插件（superdsh-orchestrator）",
-        "description": "对标反重力编排器体验：在独立「编排器」设置页配置高阶编排模型与快速执行模型，支持聊天输入框模型菜单单次对话覆盖、规划 ↔ 执行 ↔ 审阅自动热切、人工确认计划门与最大往返保护，并支持将子代理默认执行模型联动到执行模型（模式 C）。"
+        "title": "左侧工作区自动挂接工作流任务入口",
+        "description": "从工作流面板启动时默认在对应工作区创建 1 条干净的汇总会话（避免多步子会话刷屏），并通过侧边栏 4 项原生插槽展示工作流微图标、步骤进度胶囊、悬停任务摘要卡与左栏活跃角标。"
       },
       {
         "badge": "NEW",
-        "title": "工作流工作台 v2：默认真实执行、编排器模板与子会话直达",
-        "description": "原生 SuperDSH Spawn 就绪时默认选用并记住真实执行模式；新增「编排器双模型交付」内置模板自动绑定双模型路线；补齐原生步骤原始输出尾部（logTail）与结构化回报提取，点击子会话 ID 可直达查看实时过程。"
+        "title": "真实项目对话内直接调用与审批工作流",
+        "description": "注册 Agent 工作流工具与 /workflow 命令，在对话流内生成横向建议审批卡片（点击「开始执行」前零运行）并原地演进为实时任务卡，支持卡片内选型/审批、一键跳转画布与子会话，以及非唤醒完成回执。"
       },
       {
         "badge": "!!",
-        "title": "重构 DAG 流程图排版并新增可视化步骤编辑器",
-        "description": "重排回环泳道与退回计数标签彻底消除重叠与顶部裁切，补充节点状态色标与模型徽章；右侧步骤检查器支持直接编辑节点提示词、模型策略与退回次数上限，并另存为自定义模板。"
+        "title": "工作流工作台极简三段式 UI 重构",
+        "description": "升级为单行 48px 精简顶栏，彻底分离「运行」与「模板」视图，移除顶部大块警告横幅与运行态只读编辑器；瘦身竖向 DAG 节点并默认隐藏未触发回退虚线，支持浅/深主题与壁纸毛玻璃通透显示。"
       },
       {
         "badge": "FIX",
-        "title": "插件构建零弃用警告与文档同步",
-        "description": "全量 8 个定制插件构建配置迁移至 tsdown deps.neverBundle（弃用警告清零），同步更新 SUPERDSH.md 插件清单与上游逐条 git cherry-pick 同步规范，上游核心包零污染。"
+        "title": "状态同步与多平台打包稳定性增强",
+        "description": "修复点击「开始真实执行」后切入运行态的时序问题、模拟模式前缀重复与回退气泡重叠，补齐 SSE 断线重连同步，并将 CI 中 macOS x64 串行排在 arm64 之后以减少 runner 排队取消。"
       }
     ]
   },
   "en": {
-    "headline": "What's New: Dual-Model Orchestrator (Mode C) & Workflow Workspace v2",
+    "headline": "What's New: Workflow v3 — Workspace Sidebar Entries, In-Chat Cards & Minimalist UI",
     "starLabel": "Star on GitHub",
     "dismissLabel": "Got it",
     "closeLabel": "Close",
     "items": [
       {
         "badge": "NEW",
-        "title": "Built-In Dual-Model Orchestrator (superdsh-orchestrator)",
-        "description": "Adds an Orchestrator settings page to pair a stronger planner/reviewer model with a faster executor model, per-conversation overrides in the composer model menu, automatic planning/executing/reviewing handoffs with optional plan approval gates and round limits, plus Mode C subagent default model sync."
+        "title": "Automatic Workspace Sidebar Entries for Workflows",
+        "description": "Panel-initiated runs now attach a single clean summary session to the target workspace (keeping step subagents out of the list), with 4 native sidebar slots showing a subtle icon, progress badge, hover summary card, and active nav counter."
       },
       {
         "badge": "NEW",
-        "title": "Workflow Workspace v2: Real Execution by Default & Child Session Jump",
-        "description": "Defaults to and remembers Real Execution (SuperDSH Spawn) when available, adds a built-in Dual-Model Orchestrator Delivery template, preserves raw output tails (logTail) even on invalid reports, improves structured report extraction, and lets you open child sessions directly."
+        "title": "In-Chat Workflow Suggestions & Live Task Cards",
+        "description": "Adds Agent workflow tools and the /workflow command to propose horizontal approval cards (zero execution until Start) that evolve in place into live task cards with inline picking/approval, canvas and child-session links, and non-waking completion receipts."
       },
       {
         "badge": "!!",
-        "title": "Redesigned DAG Canvas & Visual Step Editor",
-        "description": "Rebuilds loop routing lanes and retry badge layout to eliminate overlaps and clipping, adds node status styling and model badges, and lets you edit prompts, model policies, and retry limits in the step inspector and save custom templates."
+        "title": "Minimalist Workflow Workbench UI Redesign",
+        "description": "Introduces a single 48px header, separates Run and Template views, removes the persistent warning banner and read-only step editor in Run mode, streamlines vertical DAG nodes, and hides untriggered return edges by default with clean light/dark glass styling."
       },
       {
         "badge": "FIX",
-        "title": "Zero-Warning Plugin Builds & Updated Documentation",
-        "description": "Migrates all 8 custom plugin tsdown configs to deps.neverBundle with zero deprecation warnings, updates SUPERDSH.md with the 8-plugin inventory and cherry-pick upstream policy, and keeps upstream core packages untouched."
+        "title": "State Sync Fixes & Serialized macOS Release CI",
+        "description": "Fixes immediate transition to Run view after starting, deduplicates simulated-mode subtitle prefixes, prevents DAG retry pill overlap, adds SSE reconnect resync, and serializes macOS x64 packaging after arm64 to avoid runner capacity cancellations."
       }
     ]
   }
