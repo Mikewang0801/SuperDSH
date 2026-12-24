@@ -14,6 +14,8 @@ import { en, errorLabel, formatElapsed, formatRunModeSummary, zh } from '../src/
 import {
   getNavBadgeState,
   getSidebarRowView,
+  isRunDetailStale,
+  resolveChatRunCardState,
   resolveRunViewPresentation,
   selectCommandSuggestion,
   selectDockState,
@@ -624,5 +626,191 @@ test('starting a new run while an old run is focused isolates old run display/ac
   assert.equal(afterSuccessView.displayedRun?.id, 'run-brand-new')
   assert.equal(afterSuccessView.template?.id, newTemplate.id)
   assert.equal(afterSuccessView.canOperateOnRun, true)
+  store.dispose()
+})
+
+test('returning to a session left before SSE disconnect revalidates run detail, pauses stale form while loading, and submits current revision without 409', async () => {
+  const sources: FakeEventSource[] = []
+  const template = structuredClone(BUILTIN_TEMPLATES[0]!)
+  const reviewStepId = template.steps[0]!.id
+  const acceptStepId = template.steps.at(-1)!.id
+  let serverRun = makeRun({
+    id: 'run-reenter',
+    template,
+    sessionId: 'sess-reenter',
+    status: 'waiting_review',
+    stepId: reviewStepId,
+    revision: 10,
+    updatedAt: 5_000,
+  })
+  let runFetchCount = 0
+  let holdNextRunFetch = false
+  let releaseHeldRunFetch!: (run: WorkflowRun) => void
+  const submittedRevisions: number[] = []
+
+  const store = new WorkflowClientStore({
+    client: createFakeClient({
+      state: async () => makeState({ runs: [] }),
+      sessionStatus: async () => ({ runs: [summarizeRun(serverRun)], suggestions: [] }),
+      run: async () => {
+        runFetchCount += 1
+        if (holdNextRunFetch) {
+          holdNextRunFetch = false
+          return new Promise<WorkflowRun>((resolve) => {
+            releaseHeldRunFetch = resolve
+          })
+        }
+        return structuredClone(serverRun)
+      },
+      action: async (method, run, _signal, _data) => {
+        assert.equal(method, 'input')
+        submittedRevisions.push(run.revision)
+        if (run.revision !== serverRun.revision) throw new Error('stale_run_revision')
+        serverRun = { ...serverRun, status: 'completed', revision: serverRun.revision + 1, updatedAt: 9_000 }
+        return structuredClone(serverRun)
+      },
+    }),
+    createEventSource: () => {
+      const es = new FakeEventSource()
+      sources.push(es)
+      return es
+    },
+    reconnectDelaysMs: [5],
+    pollIntervalMs: 60_000,
+  })
+
+  const unsub = store.subscribe(() => {})
+  sources[0]!.onopen?.({} as Event)
+
+  // First visit: multiple co-mounted slots dedupe GET /run to 1 call
+  const unwatchSess1 = store.watchSession('sess-reenter')
+  const unwatchRun1a = store.watchRun('run-reenter')
+  const unwatchRun1b = store.watchRun('run-reenter')
+  await new Promise(resolve => setTimeout(resolve, 15))
+  assert.equal(runFetchCount, 1)
+  assert.equal(store.getSnapshot().runsById['run-reenter']?.revision, 10)
+  assert.equal(store.getSnapshot().runsById['run-reenter']?.status, 'waiting_review')
+
+  // Leave session completely before SSE disconnects
+  unwatchRun1a()
+  unwatchRun1b()
+  unwatchSess1()
+
+  // Disconnect and advance server run while away
+  sources[0]!.onerror?.({} as Event)
+  serverRun = {
+    ...serverRun,
+    status: 'waiting_input',
+    stepId: acceptStepId,
+    revision: 11,
+    updatedAt: 8_000,
+  }
+
+  // Wait for SSE reconnect while still away from the session
+  await new Promise(resolve => setTimeout(resolve, 25))
+  assert.equal(sources.length, 2)
+  sources[1]!.onopen?.({} as Event)
+  await new Promise(resolve => setTimeout(resolve, 15))
+
+  // Re-enter session after reconnect; hold GET /run briefly to verify stale-form pause
+  holdNextRunFetch = true
+  const unwatchSess2 = store.watchSession('sess-reenter')
+  const unwatchRun2a = store.watchRun('run-reenter')
+  const unwatchRun2b = store.watchRun('run-reenter')
+  await new Promise(resolve => setTimeout(resolve, 15))
+
+  // First subscriber triggered revalidation; second co-mounted slot stayed deduplicated
+  assert.equal(runFetchCount, 2)
+
+  // Fresh summary is waiting_input while cached detail is still revision 10 / waiting_review:
+  // stale form MUST be paused and card displays summary's waiting_input status
+  const midSnap = store.getSnapshot()
+  const midSummary = midSnap.runsBySession['sess-reenter']?.[0]
+  const midDetail = midSnap.runsById['run-reenter']
+  assert.equal(midSummary?.status, 'waiting_input')
+  assert.equal(isRunDetailStale(midDetail, midSummary), true)
+  const pausedState = resolveChatRunCardState(midDetail, midSummary)
+  assert.equal(pausedState.detailStale, true)
+  assert.equal(pausedState.status, 'waiting_input')
+  assert.equal(pausedState.canRenderDecisionForm, false)
+  assert.equal(pausedState.canActOnRun, false)
+
+  // Release fresh GET /run (revision 11, waiting_input)
+  releaseHeldRunFetch(structuredClone(serverRun))
+  await new Promise(resolve => setTimeout(resolve, 15))
+
+  const freshSnap = store.getSnapshot()
+  const freshSummary = freshSnap.runsBySession['sess-reenter']?.[0]
+  const freshDetail = freshSnap.runsById['run-reenter']
+  assert.equal(freshDetail?.revision, 11)
+  assert.equal(freshDetail?.status, 'waiting_input')
+  const readyState = resolveChatRunCardState(freshDetail, freshSummary)
+  assert.equal(readyState.detailStale, false)
+  assert.equal(readyState.canRenderDecisionForm, true)
+  assert.equal(readyState.canActOnRun, true)
+
+  // Revision anti-regression: an older revision cannot overwrite revision 11
+  store.upsertRun({ ...freshDetail!, revision: 10, status: 'waiting_review' })
+  assert.equal(store.getSnapshot().runsById['run-reenter']?.revision, 11)
+
+  // Submitting human decision succeeds immediately at revision 11 without hitting 409
+  const completed = await store.performRunAction(freshDetail!, 'input', { outcome: 'pass' })
+  assert.deepEqual(submittedRevisions, [11])
+  assert.equal(completed.status, 'completed')
+
+  unwatchRun2a()
+  unwatchRun2b()
+  unwatchSess2()
+  unsub()
+  store.dispose()
+})
+
+test('fallback polling stops once an unmounted session run completes even while other UI subscribers remain active', async () => {
+  let runStatus: 'running' | 'completed' = 'running'
+  let stateCalls = 0
+  let updatedAt = 2_000
+  const currentRun = () => makeRun({
+    id: 'run-poll-stop',
+    sessionId: 'sess-poll-stop',
+    status: runStatus,
+    updatedAt,
+  })
+
+  const store = new WorkflowClientStore({
+    client: createFakeClient({
+      state: async () => {
+        stateCalls += 1
+        return makeState({ runs: [summarizeRun(currentRun())] })
+      },
+      sessionStatus: async () => ({
+        runs: [summarizeRun(currentRun())],
+        suggestions: [],
+      }),
+    }),
+    createEventSource: () => null,
+    pollIntervalMs: 15,
+  })
+
+  // Persistent UI subscriber (e.g. sidebar badge) stays mounted throughout
+  const unsubSidebar = store.subscribe(() => {})
+  const unwatchSess = store.watchSession('sess-poll-stop')
+  await new Promise(resolve => setTimeout(resolve, 45))
+  assert.ok(stateCalls >= 2, 'polling should run while session run is running')
+
+  // User leaves session, then run finishes on server
+  unwatchSess()
+  runStatus = 'completed'
+  updatedAt = 5_000
+
+  // Trigger state refresh showing completed (activeCount === 0)
+  await store.refreshState()
+  assert.equal(store.getSnapshot().activeCount, 0)
+  const callsAfterComplete = stateCalls
+
+  // Wait several poll intervals: polling must have stopped completely
+  await new Promise(resolve => setTimeout(resolve, 75))
+  assert.equal(stateCalls, callsAfterComplete, 'polling must stop after unmounted session completes')
+
+  unsubSidebar()
   store.dispose()
 })

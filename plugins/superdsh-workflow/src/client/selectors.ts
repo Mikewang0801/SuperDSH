@@ -8,7 +8,7 @@ import type {
 } from '../types.ts'
 import { formatElapsed } from './locales.ts'
 import type { Translate } from './locales.ts'
-import { isActiveRunStatus } from './store.ts'
+import { isActiveRunStatus, isAttentionRunStatus } from './store.ts'
 import type { WorkflowClientSnapshot } from './store.ts'
 
 export type SidebarTone = 'running' | 'warn' | 'done' | 'error' | 'idle'
@@ -237,4 +237,45 @@ export function resolveRunViewPresentation(
     clockStartMs: run?.createdAt,
     clockEndMs: run && run.status !== 'running' ? run.updatedAt : undefined,
   }
+}
+
+/**
+ * Determine whether a cached `WorkflowRun` detail is older than a fresher `RunSummary`
+ * returned by `GET /state` or `GET /session/status`.
+ */
+export function isRunDetailStale(
+  detail: Pick<WorkflowRun, 'status' | 'stepId' | 'updatedAt'> | undefined,
+  summary: Pick<RunSummary, 'status' | 'stepId' | 'updatedAt'> | undefined,
+): boolean {
+  if (!detail || !summary) return false
+  return summary.updatedAt > detail.updatedAt
+    || summary.status !== detail.status
+    || summary.stepId !== detail.stepId
+}
+
+export interface ChatRunCardState {
+  readonly detailStale: boolean
+  readonly status: WorkflowRunStatus
+  readonly stepId: string | undefined
+  readonly canRenderDecisionForm: boolean
+  readonly canActOnRun: boolean
+}
+
+/**
+ * Resolve effective display and interactivity state for an in-conversation run card.
+ * While cached detail is behind a fresher summary, show the summary's status/step and
+ * pause decision forms and mutating controls until fresh detail arrives.
+ */
+export function resolveChatRunCardState(
+  liveRun: WorkflowRun | undefined,
+  summary: RunSummary | undefined,
+): ChatRunCardState {
+  const detailStale = isRunDetailStale(liveRun, summary)
+  const status: WorkflowRunStatus = detailStale
+    ? summary!.status
+    : (liveRun?.status ?? summary?.status ?? 'running')
+  const stepId = detailStale ? summary!.stepId : (liveRun?.stepId ?? summary?.stepId)
+  const canActOnRun = Boolean(liveRun && !detailStale)
+  const canRenderDecisionForm = Boolean(liveRun && !detailStale && isAttentionRunStatus(liveRun.status))
+  return { detailStale, status, stepId, canRenderDecisionForm, canActOnRun }
 }

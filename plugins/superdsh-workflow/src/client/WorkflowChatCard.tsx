@@ -5,7 +5,12 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ExecutionMode, RunSummary, WorkflowRun, WorkflowSuggestion } from '../types.ts'
 import { errorLabel, formatElapsed } from './locales.ts'
 import type { Translate } from './locales.ts'
-import { selectCommandSuggestion, selectDockState, selectTurnTailItems } from './selectors.ts'
+import {
+  resolveChatRunCardState,
+  selectCommandSuggestion,
+  selectDockState,
+  selectTurnTailItems,
+} from './selectors.ts'
 import { StepDecisionForm } from './StepDecisionForm.tsx'
 import { isActiveRunStatus, isAttentionRunStatus, isRetryableRun, toClientError } from './store.ts'
 import type { WorkflowClientError, WorkflowClientSnapshot, WorkflowClientStore } from './store.ts'
@@ -71,7 +76,8 @@ export function WorkflowChatCard({
     return store.watchRun(boundRunId)
   }, [boundRunId, store])
 
-  const effectiveStatus = liveRun?.status ?? summary?.status
+  const cardState = resolveChatRunCardState(liveRun, summary)
+  const effectiveStatus = boundRunId ? cardState.status : undefined
   useEffect(() => {
     if (effectiveStatus !== 'running') return
     setNowMs(Date.now())
@@ -95,21 +101,23 @@ export function WorkflowChatCard({
   // Case 1: Evolved into a live or completed run
   if (boundRunId && (liveRun || summary)) {
     const steps = liveRun?.template.steps ?? suggestion?.stepsPreview ?? []
-    const currentStepId = liveRun?.stepId ?? summary?.stepId
+    const currentStepId = cardState.stepId
     const currentStep = liveRun?.template.steps.find(step => step.id === currentStepId)
-    const status = liveRun?.status ?? summary?.status ?? 'running'
+    const status = cardState.status
     const activeTurn = liveRun?.turns.at(-1)
     const latestChildTurn = liveRun ? [...liveRun.turns].reverse().find(turn => turn.childSessionId) : undefined
     const activeStart = status === 'running'
       ? (activeTurn?.startedAt ?? summary?.activeStepStartedAt ?? liveRun?.updatedAt ?? summary?.updatedAt ?? nowMs)
       : (liveRun?.createdAt ?? summary?.createdAt ?? nowMs)
-    const activeEnd = status === 'running' ? nowMs : (liveRun?.updatedAt ?? summary?.updatedAt ?? nowMs)
+    const activeEnd = status === 'running' ? nowMs : (cardState.detailStale ? (summary?.updatedAt ?? nowMs) : (liveRun?.updatedAt ?? summary?.updatedAt ?? nowMs))
     const title = liveRun?.summaryTitle ?? summary?.summaryTitle ?? suggestion?.title ?? liveRun?.template.name ?? summary?.templateName ?? t('nav')
     const templateName = liveRun?.template.name ?? summary?.templateName ?? suggestion?.templateName ?? ''
     const totalSteps = steps.length || summary?.totalSteps || 1
-    const stepIdx = liveRun
-      ? Math.max(0, liveRun.template.steps.findIndex(item => item.id === liveRun.stepId))
-      : Math.max(0, summary?.stepIndex ?? 0)
+    const stepIdx = cardState.detailStale
+      ? Math.max(0, summary?.stepIndex ?? 0)
+      : liveRun
+        ? Math.max(0, liveRun.template.steps.findIndex(item => item.id === liveRun.stepId))
+        : Math.max(0, summary?.stepIndex ?? 0)
     const lastReport = activeTurn?.report ?? (liveRun ? [...liveRun.turns].reverse().find(turn => turn.report)?.report : undefined)
 
     return (
@@ -204,7 +212,7 @@ export function WorkflowChatCard({
           <p className="sdshWfChatSummary">{lastReport.summary}</p>
         )}
 
-        {liveRun && currentStep && snapshot.state && isAttentionRunStatus(liveRun.status) && (
+        {cardState.canRenderDecisionForm && liveRun && currentStep && snapshot.state && (
           <div className="sdshWfChatDecisionBox">
             <div className="sdshWfChatDecisionHead">
               <span className="sdshWfChatPill" data-tone="warn">{t('actionRequired')}</span>
@@ -225,7 +233,7 @@ export function WorkflowChatCard({
           </div>
         )}
 
-        {liveRun && (isActiveRunStatus(liveRun.status) || isRetryableRun(liveRun)) && (
+        {cardState.canActOnRun && liveRun && (isActiveRunStatus(liveRun.status) || isRetryableRun(liveRun)) && (
           <div className="sdshWfChatFoot">
             <span className="sdshWfChatMeta">{t(liveRun.executionMode)}</span>
             <div className="sdshWfChatFootActions">

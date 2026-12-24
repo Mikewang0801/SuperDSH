@@ -150,6 +150,16 @@ function shouldReplace(
   return incomingNewerSource
 }
 
+function isDetailBehindSummary(
+  detail: Pick<WorkflowRun, 'status' | 'stepId' | 'updatedAt'> | undefined,
+  summary: Pick<RunSummary, 'status' | 'stepId' | 'updatedAt'> | undefined,
+): boolean {
+  if (!detail || !summary) return false
+  return summary.updatedAt > detail.updatedAt
+    || summary.status !== detail.status
+    || summary.stepId !== detail.stepId
+}
+
 function indexState(
   state: WorkflowStatePayload | null,
   stateSeq: number,
@@ -157,7 +167,7 @@ function indexState(
 ): Pick<
   WorkflowClientSnapshot,
   'runsBySession' | 'suggestionsBySession' | 'activeCount' | 'attentionCount'
-> {
+> & { readonly runningCount: number } {
   const allRunsById = new Map<string, { readonly run: RunSummary; readonly seq: number }>()
   const runsBySessionMap = new Map<string, Map<string, { readonly run: RunSummary; readonly seq: number }>>()
   const suggestionsBySessionMap = new Map<string, Map<string, { readonly suggestion: WorkflowSuggestion; readonly seq: number }>>()
@@ -205,9 +215,11 @@ function indexState(
 
   let activeCount = 0
   let attentionCount = 0
+  let runningCount = 0
   for (const { run } of allRunsById.values()) {
     if (ACTIVE_STATUSES.has(run.status)) activeCount += 1
     if (ATTENTION_STATUSES.has(run.status)) attentionCount += 1
+    if (run.status === 'running') runningCount += 1
   }
 
   const runsBySession: Record<string, readonly RunSummary[]> = {}
@@ -229,6 +241,7 @@ function indexState(
     suggestionsBySession,
     activeCount,
     attentionCount,
+    runningCount,
   }
 }
 
@@ -283,6 +296,7 @@ export class WorkflowClientStore {
   private stateGeneration = 0
   private mergeSeq = 0
   private stateSeq = 0
+  private runningCount = 0
   private eventSource: EventSourceLike | null = null
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private pollTimer: ReturnType<typeof setInterval> | null = null
@@ -322,11 +336,19 @@ export class WorkflowClientStore {
     const nextState = 'state' in patch ? (patch.state ?? null) : this.snapshot.state
     const shouldReindex = reindex || 'state' in patch
     if ('state' in patch && patch.state !== undefined) this.stateSeq = ++this.mergeSeq
-    const derived = shouldReindex ? indexState(nextState, this.stateSeq, this.sessionOverlays) : undefined
-    this.snapshot = {
-      ...this.snapshot,
-      ...patch,
-      ...(derived ?? {}),
+    if (shouldReindex) {
+      const { runningCount, ...derived } = indexState(nextState, this.stateSeq, this.sessionOverlays)
+      this.runningCount = runningCount
+      this.snapshot = {
+        ...this.snapshot,
+        ...patch,
+        ...derived,
+      }
+    } else {
+      this.snapshot = {
+        ...this.snapshot,
+        ...patch,
+      }
     }
     this.syncFallbackPoll()
     for (const listener of this.listeners) listener()
@@ -334,14 +356,29 @@ export class WorkflowClientStore {
 
   private hasRunningWork(): boolean {
     if (this.snapshot.startingDraft !== null) return true
-    if (this.snapshot.state?.runs.some(item => item.status === 'running')) return true
-    for (const overlay of this.sessionOverlays.values()) {
-      if (overlay.data.runs.some(item => item.status === 'running')) return true
-    }
+    if (this.runningCount > 0) return true
     for (const runId of this.runWatchers.keys()) {
-      if (this.snapshot.runsById[runId]?.status === 'running') return true
+      const cached = this.snapshot.runsById[runId]
+      if (cached?.status === 'running') {
+        const summary = cached.sessionId
+          ? this.snapshot.runsBySession[cached.sessionId]?.find(item => item.id === runId)
+          : this.snapshot.state?.runs.find(item => item.id === runId)
+        if (!summary || summary.status === 'running') return true
+      }
     }
     return false
+  }
+
+  private revalidateStaleRuns(summaries: readonly RunSummary[]): void {
+    if (this.disposed) return
+    for (const summary of summaries) {
+      const isObserved = this.runWatchers.has(summary.id) || this.snapshot.focusedRunId === summary.id
+      if (!isObserved || this.runControllers.has(summary.id)) continue
+      const cached = this.snapshot.runsById[summary.id]
+      if (cached && isDetailBehindSummary(cached, summary)) {
+        void this.fetchRun(summary.id)
+      }
+    }
   }
 
   private resyncAll(): void {
@@ -489,6 +526,7 @@ export class WorkflowClientStore {
       const payload = await this.client.state(controller.signal)
       if (this.disposed || controller.signal.aborted || generation !== this.stateGeneration) return
       this.emit({ status: 'ready', error: null, state: payload })
+      this.revalidateStaleRuns(payload.runs)
     } catch (cause) {
       if (this.disposed || controller.signal.aborted || generation !== this.stateGeneration) return
       this.emit({
@@ -509,11 +547,17 @@ export class WorkflowClientStore {
     this.sessionGenerations.set(sessionId, generation)
     try {
       const next = await this.client.sessionStatus(sessionId, undefined, controller.signal)
-      if (this.disposed || controller.signal.aborted || this.sessionGenerations.get(sessionId) !== generation) {
+      if (
+        this.disposed
+        || controller.signal.aborted
+        || this.sessionGenerations.get(sessionId) !== generation
+        || !this.sessionWatchers.has(sessionId)
+      ) {
         return undefined
       }
       this.sessionOverlays.set(sessionId, { data: next, seq: ++this.mergeSeq })
       this.emit({}, true)
+      this.revalidateStaleRuns(next.runs)
       return next
     } catch {
       return undefined
@@ -541,10 +585,15 @@ export class WorkflowClientStore {
         this.sessionWatchers.delete(sessionId)
         this.sessionControllers.get(sessionId)?.abort()
         this.sessionControllers.delete(sessionId)
+        if (this.sessionOverlays.delete(sessionId)) {
+          this.emit({}, true)
+        } else {
+          this.syncFallbackPoll()
+        }
       } else {
         this.sessionWatchers.set(sessionId, current - 1)
+        this.syncFallbackPoll()
       }
-      this.syncFallbackPoll()
     }
   }
 
@@ -571,7 +620,7 @@ export class WorkflowClientStore {
     if (this.disposed || !runId) return () => {}
     const count = this.runWatchers.get(runId) ?? 0
     this.runWatchers.set(runId, count + 1)
-    if (!Object.hasOwn(this.snapshot.runsById, runId)) {
+    if (count === 0) {
       void this.fetchRun(runId)
     }
     this.syncFallbackPoll()
