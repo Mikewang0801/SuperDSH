@@ -1,0 +1,404 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { BUILTIN_TEMPLATES } from '../src/templates.ts'
+import type {
+  RunSummary,
+  WorkflowRun,
+  WorkflowStatePayload,
+  WorkflowSuggestion,
+  WorkflowTemplate,
+} from '../src/types.ts'
+import type { WorkflowApiClient } from '../src/client/api.ts'
+import { computeDagLayout, PILL_H, shouldShowRoutedEdge } from '../src/client/dag-layout.ts'
+import { en, errorLabel, formatElapsed, formatRunModeSummary, zh } from '../src/client/locales.ts'
+import {
+  getNavBadgeState,
+  getSidebarRowView,
+  selectCommandSuggestion,
+  selectDockState,
+  selectTurnTailItems,
+} from '../src/client/selectors.ts'
+import { summarizeRun, WorkflowClientStore } from '../src/client/store.ts'
+import type { EventSourceLike } from '../src/client/store.ts'
+
+const tZh = (key: keyof typeof zh) => zh[key]
+const tEn = (key: keyof typeof en) => en[key]
+
+function makeRun(overrides: Partial<WorkflowRun> = {}): WorkflowRun {
+  const template = structuredClone(BUILTIN_TEMPLATES[0]!)
+  return {
+    id: 'run-1',
+    template,
+    cwd: 'D:\\repo',
+    task: 'Implement v3 frontend',
+    executionMode: 'simulated',
+    status: 'running',
+    stepId: template.steps[0]!.id,
+    revision: 1,
+    createdAt: 1_000,
+    updatedAt: 5_000,
+    turns: [{ stepId: template.steps[0]!.id, executionMode: 'simulated', startedAt: 1_000 }],
+    retries: {},
+    sessionId: 'sess-1',
+    origin: 'workspace_panel',
+    summaryTitle: '工作流 · Implement v3 frontend',
+    ...overrides,
+  }
+}
+
+function makeSuggestion(overrides: Partial<WorkflowSuggestion> = {}): WorkflowSuggestion {
+  const template = BUILTIN_TEMPLATES[0]!
+  return {
+    id: 'sug-1',
+    sessionId: 'sess-chat',
+    cwd: 'D:\\repo',
+    templateId: template.id,
+    templateName: template.name,
+    title: 'Implement v3 frontend',
+    task: 'Implement v3 frontend',
+    executionMode: 'simulated',
+    status: 'pending',
+    source: 'agent_tool',
+    turn: 2,
+    createdAt: 2_000,
+    updatedAt: 2_000,
+    stepsPreview: template.steps.map(step => ({
+      id: step.id,
+      title: step.title,
+      agentPolicy: step.agentPolicy,
+      reviewGate: step.reviewGate,
+    })),
+    ...overrides,
+  }
+}
+
+function makeState(overrides: Partial<WorkflowStatePayload> = {}): WorkflowStatePayload {
+  return {
+    orchestratorRoles: { available: false },
+    templates: [...structuredClone(BUILTIN_TEMPLATES)],
+    runs: [],
+    suggestions: [],
+    workspaces: [{ id: 'ws-1', title: 'SuperDSH', path: 'D:\\repo' }],
+    runners: [],
+    nativeExecution: { available: true, defaultModel: { provider: 'deepseek', model: 'deepseek-chat' } },
+    ...overrides,
+  }
+}
+
+class FakeEventSource implements EventSourceLike {
+  onopen: ((event: Event) => void) | null = null
+  onmessage: ((event: MessageEvent<string>) => void) | null = null
+  onerror: ((event: Event) => void) | null = null
+  readonly listeners = new Map<string, Set<(event: MessageEvent<string>) => void>>()
+  closed = false
+
+  addEventListener(type: string, listener: (event: MessageEvent<string>) => void): void {
+    const set = this.listeners.get(type) ?? new Set()
+    set.add(listener)
+    this.listeners.set(type, set)
+  }
+
+  emitNamed(type: string, payload: unknown): void {
+    const event = { data: JSON.stringify(payload) } as MessageEvent<string>
+    for (const listener of this.listeners.get(type) ?? []) listener(event)
+  }
+
+  close(): void {
+    this.closed = true
+  }
+}
+
+function createFakeClient(overrides: Partial<WorkflowApiClient> = {}): WorkflowApiClient {
+  const notImplemented = () => Promise.reject(new Error('not_implemented'))
+  return {
+    state: overrides.state ?? (async () => makeState()),
+    run: overrides.run ?? notImplemented,
+    sessionStatus: overrides.sessionStatus ?? notImplemented,
+    probe: overrides.probe ?? (async () => []),
+    exportFlow: overrides.exportFlow ?? notImplemented,
+    importFlow: overrides.importFlow ?? notImplemented,
+    saveTemplate: overrides.saveTemplate ?? notImplemented,
+    deleteTemplate: overrides.deleteTemplate ?? notImplemented,
+    start: overrides.start ?? notImplemented,
+    startSuggestion: overrides.startSuggestion ?? notImplemented,
+    dismissSuggestion: overrides.dismissSuggestion ?? notImplemented,
+    action: overrides.action ?? notImplemented,
+  }
+}
+
+test('shouldShowRoutedEdge hides untriggered return edges by default and reveals on hover, selection, retry, or toggle', () => {
+  const template = BUILTIN_TEMPLATES[0]!
+  const layout = computeDagLayout(template)
+  const returnEdge = layout.routedEdges.find(edge => edge.edge.isReturn)
+  assert.ok(returnEdge, 'builtin template should have a return edge')
+
+  assert.equal(shouldShowRoutedEdge(returnEdge, {}), false)
+  assert.equal(shouldShowRoutedEdge(returnEdge, { selectedStepId: 'unrelated-step' }), false)
+  assert.equal(shouldShowRoutedEdge(returnEdge, { hoveredStepId: returnEdge.step.id }), true)
+  assert.equal(shouldShowRoutedEdge(returnEdge, { hoveredStepId: returnEdge.edge.targetStepId }), true)
+  assert.equal(shouldShowRoutedEdge(returnEdge, { selectedStepId: returnEdge.step.id }), true)
+  assert.equal(shouldShowRoutedEdge(returnEdge, { showAllReturnEdges: true }), true)
+  assert.equal(shouldShowRoutedEdge({ ...returnEdge, usedRetries: 1 }, {}), true)
+})
+
+test('computeDagLayout keeps compact v3 node layout free of pill overlaps and crossings', () => {
+  for (const template of BUILTIN_TEMPLATES) {
+    const layout = computeDagLayout(template)
+    for (let i = 0; i < layout.routedEdges.length; i++) {
+      const a = layout.routedEdges[i]!
+      const aLeft = a.laneX - a.pillWidth / 2
+      const aRight = a.laneX + a.pillWidth / 2
+      const aTop = a.labelY - PILL_H / 2
+      const aBottom = a.labelY + PILL_H / 2
+      assert.ok(aLeft >= 0 && aRight <= layout.width && aTop >= 0 && aBottom <= layout.height)
+      for (let j = i + 1; j < layout.routedEdges.length; j++) {
+        const b = layout.routedEdges[j]!
+        const bLeft = b.laneX - b.pillWidth / 2
+        const bRight = b.laneX + b.pillWidth / 2
+        const bTop = b.labelY - PILL_H / 2
+        const bBottom = b.labelY + PILL_H / 2
+        assert.equal(aLeft < bRight && aRight > bLeft && aTop < bBottom && aBottom > bTop, false)
+      }
+    }
+  }
+})
+
+test('locales cover all zh/en keys, deduplicate simulated summary, and format v3 errors', () => {
+  const enKeys = Object.keys(en).sort()
+  const zhKeys = Object.keys(zh).sort()
+  assert.deepEqual(zhKeys, enKeys)
+  assert.equal(formatRunModeSummary('simulated', tZh), zh.preview)
+  assert.equal(formatRunModeSummary('simulated', tEn), en.preview)
+  assert.equal(errorLabel('suggestion_not_pending', tZh), zh.suggestionNotPendingError)
+  assert.equal(errorLabel('suggestion_not_found', tEn), en.suggestionNotFoundError)
+  assert.equal(errorLabel('session_not_found', tEn), en.sessionNotFoundError)
+  assert.equal(errorLabel('event_stream_limit', tZh), zh.eventStreamLimitError)
+  assert.equal(formatElapsed(65_000), '01:05')
+  assert.equal(formatElapsed(3_661_000), '01:01:01')
+})
+
+test('WorkflowClientStore indexes sessions, handles named SSE workflow events, and focuses runs', async () => {
+  const run1 = makeRun({ id: 'run-a', status: 'waiting_review', sessionId: 'sess-a' })
+  const run2 = makeRun({ id: 'run-b', status: 'running', sessionId: 'sess-b' })
+  const sug1 = makeSuggestion({ id: 'sug-a', sessionId: 'sess-chat', status: 'pending' })
+  let stateCalls = 0
+  let runCalls = 0
+  const sse = new FakeEventSource()
+
+  const store = new WorkflowClientStore({
+    client: createFakeClient({
+      state: async () => {
+        stateCalls += 1
+        return makeState({ runs: [summarizeRun(run1), summarizeRun(run2)], suggestions: [sug1] })
+      },
+      run: async (id) => {
+        runCalls += 1
+        return id === 'run-a' ? { ...run1, revision: 2 } : run2
+      },
+    }),
+    createEventSource: () => sse,
+    pollIntervalMs: 60_000,
+  })
+
+  const unsubscribe = store.subscribe(() => {})
+  await store.refreshState()
+
+  const snap = store.getSnapshot()
+  assert.equal(snap.status, 'ready')
+  assert.equal(snap.activeCount, 2)
+  assert.equal(snap.attentionCount, 1)
+  assert.equal(snap.runsBySession['sess-a']?.length, 1)
+  assert.equal(snap.suggestionsBySession['sess-chat']?.length, 1)
+
+  store.focusRun('run-a')
+  assert.equal(store.getSnapshot().activeTab, 'runs')
+  assert.equal(store.getSnapshot().focusedRunId, 'run-a')
+
+  // Emit named SSE event 'workflow' (matching backend routes.ts)
+  const beforeStateCalls = stateCalls
+  const beforeRunCalls = runCalls
+  sse.emitNamed('workflow', { kind: 'run', runId: 'run-a', sessionId: 'sess-a' })
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.ok(stateCalls > beforeStateCalls)
+  assert.ok(runCalls > beforeRunCalls)
+
+  unsubscribe()
+  assert.equal(sse.closed, true)
+  store.dispose()
+})
+
+test('startRunOptimistic switches immediately to Run view before API resolves and rolls back on failure', async () => {
+  const template: WorkflowTemplate = structuredClone(BUILTIN_TEMPLATES[0]!)
+  let resolveStart!: (run: WorkflowRun) => void
+  let rejectStart!: (error: Error) => void
+
+  const store = new WorkflowClientStore({
+    client: createFakeClient({
+      state: async () => makeState(),
+      start: () => new Promise<WorkflowRun>((resolve, reject) => {
+        resolveStart = resolve
+        rejectStart = reject
+      }),
+    }),
+    createEventSource: () => null,
+    pollIntervalMs: 60_000,
+  })
+  await store.refreshState()
+  store.setActiveTab('templates')
+
+  const pending = store.startRunOptimistic(template, {
+    templateId: template.id,
+    cwd: 'D:\\repo',
+    task: 'Instant transition test',
+    executionMode: 'simulated',
+    origin: 'workspace_panel',
+  })
+
+  // Immediately before server resolves, activeTab is 'runs' and startingDraft is populated
+  const mid = store.getSnapshot()
+  assert.equal(mid.activeTab, 'runs')
+  assert.equal(mid.startingDraft?.task, 'Instant transition test')
+  assert.equal(mid.startingDraft?.template.id, template.id)
+
+  const created = makeRun({ id: 'run-new', task: 'Instant transition test' })
+  resolveStart(created)
+  await pending
+
+  const after = store.getSnapshot()
+  assert.equal(after.startingDraft, null)
+  assert.equal(after.focusedRunId, 'run-new')
+  assert.equal(after.runsById['run-new']?.id, 'run-new')
+
+  // Failure path clears startingDraft cleanly
+  const failing = store.startRunOptimistic(template, {
+    templateId: template.id,
+    cwd: 'D:\\repo',
+    task: 'Will fail',
+    executionMode: 'simulated',
+  })
+  assert.equal(store.getSnapshot().startingDraft?.task, 'Will fail')
+  rejectStart(new Error('workspace_not_authorized'))
+  await assert.rejects(failing, /workspace_not_authorized/u)
+  assert.equal(store.getSnapshot().startingDraft, null)
+  store.dispose()
+})
+
+test('suggestions never auto-start on load, evolve in-place on explicit start, and handle stale_run_revision', async () => {
+  const suggestion = makeSuggestion({ id: 'sug-manual', status: 'pending' })
+  const startedRun = makeRun({ id: 'run-from-sug', status: 'waiting_review', sessionId: suggestion.sessionId, origin: 'chat', suggestionId: suggestion.id, revision: 1 })
+  const freshRun = { ...startedRun, revision: 3, status: 'completed' as const }
+  let startCalls = 0
+  let startSuggestionCalls = 0
+  let fetchRunCalls = 0
+
+  const store = new WorkflowClientStore({
+    client: createFakeClient({
+      state: async () => makeState({ suggestions: [suggestion] }),
+      start: async () => { startCalls += 1; return startedRun },
+      startSuggestion: async (id) => {
+        startSuggestionCalls += 1
+        assert.equal(id, suggestion.id)
+        return {
+          suggestion: { ...suggestion, status: 'started', runId: startedRun.id },
+          run: startedRun,
+        }
+      },
+      dismissSuggestion: async (id) => ({ ...suggestion, id, status: 'dismissed' }),
+      action: async () => { throw new Error('stale_run_revision') },
+      run: async () => { fetchRunCalls += 1; return freshRun },
+    }),
+    createEventSource: () => null,
+    pollIntervalMs: 60_000,
+  })
+
+  await store.refreshState()
+  // Zero auto-execution on load
+  assert.equal(startCalls, 0)
+  assert.equal(startSuggestionCalls, 0)
+  assert.equal(store.getSnapshot().suggestionsBySession[suggestion.sessionId]?.[0]?.status, 'pending')
+
+  // Explicit start evolves suggestion and inserts run
+  await store.startSuggestion(suggestion.id, 'simulated')
+  assert.equal(startSuggestionCalls, 1)
+  assert.equal(store.getSnapshot().suggestionsBySession[suggestion.sessionId]?.[0]?.status, 'started')
+  assert.equal(store.getSnapshot().suggestionsBySession[suggestion.sessionId]?.[0]?.runId, startedRun.id)
+  assert.equal(store.getSnapshot().runsById[startedRun.id]?.status, 'waiting_review')
+
+  // Stale revision action triggers automatic refresh of latest run
+  await assert.rejects(store.performRunAction(startedRun, 'review', { outcome: 'pass' }), /stale_run_revision/u)
+  assert.equal(fetchRunCalls, 1)
+  assert.equal(store.getSnapshot().runsById[startedRun.id]?.revision, 3)
+  assert.equal(store.getSnapshot().runsById[startedRun.id]?.status, 'completed')
+
+  store.dispose()
+})
+
+test('chat card selectors enforce anti-duplication across commandview, turnTail, and dock', () => {
+  const cmdSuggestion = makeSuggestion({ id: 'sug-cmd', sessionId: 's1', commandId: 'cmd-1', turn: 2, source: 'slash_command' })
+  const turnSuggestion = makeSuggestion({ id: 'sug-turn', sessionId: 's1', commandId: undefined, turn: 2, source: 'agent_tool' })
+  const unanchoredSuggestion = makeSuggestion({ id: 'sug-loose', sessionId: 's2', commandId: undefined, turn: undefined, source: 'agent_tool' })
+  const summaryRun: RunSummary = summarizeRun(makeRun({ id: 'run-sum', sessionId: 's-sum', origin: 'workspace_panel', status: 'running' }))
+
+  const snapshot = {
+    runsBySession: { 's-sum': [summaryRun] },
+    suggestionsBySession: {
+      s1: [cmdSuggestion, turnSuggestion],
+      s2: [unanchoredSuggestion],
+    },
+  }
+
+  // Slash-command suggestion mounts ONLY in commandview, NOT turnTail
+  assert.equal(selectCommandSuggestion(snapshot, 's1', 'cmd-1')?.id, 'sug-cmd')
+  const turn2 = selectTurnTailItems(snapshot, 's1', 2)
+  assert.deepEqual(turn2.suggestions.map(item => item.id), ['sug-turn'])
+  assert.equal(selectDockState(snapshot, 's1').unanchoredSuggestion, undefined)
+
+  // Unanchored pending suggestion falls back to dock
+  assert.equal(selectDockState(snapshot, 's2').unanchoredSuggestion?.id, 'sug-loose')
+
+  // Workspace-panel summary session mounts its live run card on turn 1 and active dock bar
+  const sumTurn1 = selectTurnTailItems(snapshot, 's-sum', 1)
+  assert.deepEqual(sumTurn1.runs.map(item => item.id), ['run-sum'])
+  assert.equal(selectDockState(snapshot, 's-sum').activeRun?.id, 'run-sum')
+})
+
+test('sidebar selectors compute leading/trailing/hover views and nav badge tones accurately', () => {
+  const runningSummary = summarizeRun(makeRun({ id: 'r1', sessionId: 's-run', status: 'running', createdAt: 1_000, updatedAt: 5_000 }))
+  const reviewSummary = summarizeRun(makeRun({ id: 'r2', sessionId: 's-rev', status: 'waiting_review', createdAt: 1_000, updatedAt: 9_000 }))
+  const doneSummary = summarizeRun(makeRun({ id: 'r3', sessionId: 's-done', status: 'completed', createdAt: 1_000, updatedAt: 11_000 }))
+
+  const snapshot = {
+    runsBySession: {
+      's-run': [runningSummary],
+      's-rev': [reviewSummary],
+      's-done': [doneSummary],
+    },
+    suggestionsBySession: {},
+  }
+
+  const runRow = getSidebarRowView(snapshot, 's-run', tZh, 7_000)
+  assert.equal(runRow?.tone, 'running')
+  assert.equal(runRow?.badgeText, `1/${runningSummary.totalSteps}`)
+  assert.ok(runRow?.stepLine.startsWith('01/'))
+
+  const revRow = getSidebarRowView(snapshot, 's-rev', tZh, 9_000)
+  assert.equal(revRow?.tone, 'warn')
+  assert.equal(revRow?.badgeText, zh.sidebarBadgeReview)
+
+  const doneRow = getSidebarRowView(snapshot, 's-done', tEn, 11_000)
+  assert.equal(doneRow?.tone, 'done')
+  assert.equal(doneRow?.badgeText, en.sidebarBadgeDone)
+
+  assert.equal(getSidebarRowView(snapshot, 's-none', tZh, 11_000), null)
+
+  assert.deepEqual(getNavBadgeState({ activeCount: 0, attentionCount: 0 }), {
+    visible: false, count: 0, label: '', tone: 'running',
+  })
+  assert.deepEqual(getNavBadgeState({ activeCount: 2, attentionCount: 0 }), {
+    visible: true, count: 2, label: '2', tone: 'running',
+  })
+  assert.deepEqual(getNavBadgeState({ activeCount: 3, attentionCount: 1 }), {
+    visible: true, count: 3, label: '3', tone: 'warn',
+  })
+  assert.equal(getNavBadgeState({ activeCount: 120, attentionCount: 0 }).label, '99+')
+})

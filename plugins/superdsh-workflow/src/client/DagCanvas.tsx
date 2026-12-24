@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import { computeDagLayout, FINISH_HALF_W, H, PILL_H, TOP, W, X } from './dag-layout.ts'
+import { computeDagLayout, FINISH_HALF_W, H, PILL_H, shouldShowRoutedEdge, TOP, W, X } from './dag-layout.ts'
 import type { WorkflowOrchestratorRoles, WorkflowRun, WorkflowStepDef, WorkflowTemplate } from '../types.ts'
 import type { Translate } from './locales.ts'
 
@@ -18,36 +18,86 @@ function resolveOrchestratorRoleText(
   return undefined
 }
 
-export function DagCanvas({ template, run, orchestratorRoles, selected, onSelect, t }: {
-  template: WorkflowTemplate
-  run?: WorkflowRun
-  orchestratorRoles?: WorkflowOrchestratorRoles
-  selected?: string
-  onSelect: (id: string) => void
-  t: Translate
-}) {
+export interface DagCanvasProps {
+  readonly template: WorkflowTemplate
+  readonly run?: WorkflowRun
+  readonly orchestratorRoles?: WorkflowOrchestratorRoles
+  readonly selected?: string
+  readonly allowShowAllReturns?: boolean
+  readonly onSelect: (id: string) => void
+  readonly t: Translate
+}
+
+export function DagCanvas({
+  template,
+  run,
+  orchestratorRoles,
+  selected,
+  allowShowAllReturns = false,
+  onSelect,
+  t,
+}: DagCanvasProps) {
   const viewport = useRef<HTMLDivElement>(null)
   const [zoom, setZoom] = useState(1)
+  const [hoveredStepId, setHoveredStepId] = useState<string | undefined>()
+  const [showAllReturnEdges, setShowAllReturnEdges] = useState(false)
   const markerPrefix = useId().replaceAll(':', '')
   const forwardMarker = `${markerPrefix}-fwd`
   const returnMarker = `${markerPrefix}-ret`
   const warnMarker = `${markerPrefix}-warn`
 
   const { positions, endY, adjacentEdges, routedEdges, width, height } = computeDagLayout(template, run)
+  const visibleRoutedEdges = routedEdges.filter(item =>
+    shouldShowRoutedEdge(item, {
+      selectedStepId: selected,
+      hoveredStepId,
+      showAllReturnEdges: allowShowAllReturns && showAllReturnEdges,
+    }),
+  )
 
   const fitZoom = () => {
     const available = (viewport.current?.clientWidth ?? width) - 16
-    setZoom(Math.min(1, Math.max(0.45, available / width)))
+    setZoom(Math.min(1, Math.max(0.5, available / width)))
   }
 
   return (
-    <section className="sdshWfCard" aria-label={t('graph')}>
-      <div className="sdshWfBar">
-        <h2 className="sdshWfBarTitle">{t('graph')}</h2>
-        <button type="button" aria-label={t('zoomOut')} onClick={() => setZoom(value => Math.max(0.45, Number((value - 0.1).toFixed(2))))}>−</button>
-        <button type="button" aria-label={t('zoomIn')} onClick={() => setZoom(value => Math.min(1.7, Number((value + 0.1).toFixed(2))))}>+</button>
-        <button type="button" onClick={fitZoom}>{t('fit')}</button>
-        <small className="sdshWfZoomLabel">{Math.round(zoom * 100)}%</small>
+    <section className="sdshWfCanvasCard" aria-label={t('graph')}>
+      <div className="sdshWfCanvasBar">
+        <span className="sdshWfCanvasTitle">{t('graph')}</span>
+        <div className="sdshWfCanvasTools">
+          {allowShowAllReturns && routedEdges.length > 0 && (
+            <label className="sdshWfToggle">
+              <input
+                type="checkbox"
+                checked={showAllReturnEdges}
+                onChange={event => setShowAllReturnEdges(event.target.checked)}
+              />
+              <span>{t('showAllReturns')}</span>
+            </label>
+          )}
+          <div className="sdshWfZoomGroup">
+            <button
+              type="button"
+              className="sdshWfIconBtn"
+              aria-label={t('zoomOut')}
+              onClick={() => setZoom(value => Math.max(0.5, Number((value - 0.1).toFixed(2))))}
+            >
+              −
+            </button>
+            <small className="sdshWfZoomLabel">{Math.round(zoom * 100)}%</small>
+            <button
+              type="button"
+              className="sdshWfIconBtn"
+              aria-label={t('zoomIn')}
+              onClick={() => setZoom(value => Math.min(1.6, Number((value + 0.1).toFixed(2))))}
+            >
+              +
+            </button>
+            <button type="button" className="sdshWfGhostBtn" onClick={fitZoom}>
+              {t('fit')}
+            </button>
+          </div>
+        </div>
       </div>
 
       <div className="sdshWfViewport scrollable" ref={viewport}>
@@ -60,13 +110,13 @@ export function DagCanvas({ template, run, orchestratorRoles, selected, onSelect
             aria-hidden="true"
           >
             <defs>
-              <marker id={forwardMarker} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <marker id={forwardMarker} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
                 <path d="M0 0L10 5L0 10z" className="sdshWfMarkerForward" />
               </marker>
-              <marker id={returnMarker} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <marker id={returnMarker} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
                 <path d="M0 0L10 5L0 10z" className="sdshWfMarkerReturn" />
               </marker>
-              <marker id={warnMarker} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <marker id={warnMarker} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
                 <path d="M0 0L10 5L0 10z" className="sdshWfMarkerWarn" />
               </marker>
             </defs>
@@ -75,9 +125,12 @@ export function DagCanvas({ template, run, orchestratorRoles, selected, onSelect
               {adjacentEdges.map((item) => {
                 const startY = (positions.get(item.step.id) ?? TOP) + H
                 const targetY = item.targetIsComplete ? endY + 2 : (positions.get(item.edge.targetStepId) ?? endY) - 4
-                const isSelected = selected === item.step.id || selected === item.edge.targetStepId
+                const isEmphasized = hoveredStepId === item.step.id
+                  || hoveredStepId === item.edge.targetStepId
+                  || selected === item.step.id
+                  || selected === item.edge.targetStepId
                 return (
-                  <g key={item.key} className="sdshWfEdge" data-kind="adjacent" data-active={isSelected ? 'true' : undefined}>
+                  <g key={item.key} className="sdshWfEdge" data-kind="adjacent" data-active={isEmphasized ? 'true' : undefined}>
                     <title>{item.edge.label}</title>
                     <path
                       d={`M${X + W / 2},${startY} V${targetY}`}
@@ -88,8 +141,11 @@ export function DagCanvas({ template, run, orchestratorRoles, selected, onSelect
                 )
               })}
 
-              {routedEdges.map((item) => {
-                const isSelected = selected === item.step.id || selected === item.edge.targetStepId
+              {visibleRoutedEdges.map((item) => {
+                const isEmphasized = hoveredStepId === item.step.id
+                  || hoveredStepId === item.edge.targetStepId
+                  || selected === item.step.id
+                  || selected === item.edge.targetStepId
                 const tone = item.limitReached
                   ? 'limit'
                   : item.usedRetries > 0
@@ -103,7 +159,7 @@ export function DagCanvas({ template, run, orchestratorRoles, selected, onSelect
                     ? returnMarker
                     : forwardMarker
                 return (
-                  <g key={item.key} className="sdshWfEdge" data-kind={tone} data-active={isSelected ? 'true' : undefined}>
+                  <g key={item.key} className="sdshWfEdge" data-kind={tone} data-active={isEmphasized ? 'true' : undefined}>
                     <title>
                       {item.edge.label}
                       {item.edge.isReturn ? ` (${item.usedRetries}/${item.edge.maxRetries})` : ''}
@@ -111,7 +167,7 @@ export function DagCanvas({ template, run, orchestratorRoles, selected, onSelect
                     <path
                       d={item.path}
                       fill="none"
-                      strokeDasharray={item.edge.isReturn ? '5 4' : undefined}
+                      strokeDasharray={item.edge.isReturn ? '4 4' : undefined}
                       markerEnd={`url(#${markerId})`}
                     />
                   </g>
@@ -120,7 +176,7 @@ export function DagCanvas({ template, run, orchestratorRoles, selected, onSelect
             </g>
 
             <g className="sdshWfEdgeLabels">
-              {routedEdges.map((item) => {
+              {visibleRoutedEdges.map((item) => {
                 const tone = item.limitReached
                   ? 'limit'
                   : item.usedRetries > 0
@@ -128,9 +184,12 @@ export function DagCanvas({ template, run, orchestratorRoles, selected, onSelect
                     : item.edge.isReturn
                       ? 'return'
                       : 'forward'
-                const isSelected = selected === item.step.id || selected === item.edge.targetStepId
+                const isEmphasized = hoveredStepId === item.step.id
+                  || hoveredStepId === item.edge.targetStepId
+                  || selected === item.step.id
+                  || selected === item.edge.targetStepId
                 return (
-                  <g key={item.key} className="sdshWfEdgePill" data-kind={tone} data-active={isSelected ? 'true' : undefined}>
+                  <g key={item.key} className="sdshWfEdgePill" data-kind={tone} data-active={isEmphasized ? 'true' : undefined}>
                     <rect
                       x={item.laneX - item.pillWidth / 2}
                       y={item.labelY - PILL_H / 2}
@@ -145,26 +204,33 @@ export function DagCanvas({ template, run, orchestratorRoles, selected, onSelect
             </g>
 
             <g className="sdshWfFinish">
-              <rect x={X + W / 2 - FINISH_HALF_W} y={endY + 4} width={FINISH_HALF_W * 2} height={28} rx={14} />
-              <text x={X + W / 2} y={endY + 22} textAnchor="middle">{t('finish')}</text>
+              <rect x={X + W / 2 - FINISH_HALF_W} y={endY + 4} width={FINISH_HALF_W * 2} height={26} rx={13} />
+              <text x={X + W / 2} y={endY + 21} textAnchor="middle">{t('finish')}</text>
             </g>
           </svg>
 
           {template.steps.map((step, index) => {
             const turn = run && [...run.turns].reverse().find(item => item.stepId === step.id)
             const current = run !== undefined && run.stepId === step.id
-            const nodeStatus = current && run ? run.status : turn ? 'visited' : 'pending'
+            const nodeStatus = current && run
+              ? run.status
+              : turn?.finishedAt !== undefined && turn.report !== undefined
+                ? 'completed'
+                : turn
+                  ? 'visited'
+                  : 'pending'
             const isOrchestrated = step.agentPolicy === 'orchestrator_planner' || step.agentPolicy === 'orchestrator_executor'
             const orchestratorRoute = resolveOrchestratorRoleText(step, orchestratorRoles)
             const selectedRoute = turn?.selection ?? step.pinned
             const routeText = selectedRoute
-              ? `${selectedRoute.runnerId}${selectedRoute.provider ? ` · ${selectedRoute.provider}` : ''}${selectedRoute.model ? ` / ${selectedRoute.model}` : ''}`
-              : orchestratorRoute
-                ?? (isOrchestrated ? t('roleUnconfigured') : undefined)
-            const flags = [
-              step.differentFromStep && t('crossReview'),
-              step.reviewGate === 'human_review' && t('reviewGate'),
+              ? `${selectedRoute.provider ? `${selectedRoute.provider}/` : ''}${selectedRoute.model ?? selectedRoute.runnerId}`
+              : orchestratorRoute ?? (isOrchestrated ? t('roleUnconfigured') : undefined)
+            const subtitle = [
+              t(step.agentPolicy),
+              routeText,
+              step.reviewGate === 'human_review' ? t('reviewGate') : undefined,
             ].filter(Boolean).join(' · ')
+
             return (
               <button
                 type="button"
@@ -174,30 +240,31 @@ export function DagCanvas({ template, run, orchestratorRoles, selected, onSelect
                 data-policy={step.agentPolicy}
                 aria-pressed={selected === step.id}
                 aria-current={current ? 'step' : undefined}
-                title={`${step.title} — ${t(step.agentPolicy)}${routeText ? ` (${routeText})` : ''}`}
+                title={`${step.title} — ${subtitle}`}
                 onClick={() => onSelect(step.id)}
+                onMouseEnter={() => setHoveredStepId(step.id)}
+                onMouseLeave={() => setHoveredStepId(prev => prev === step.id ? undefined : prev)}
+                onFocus={() => setHoveredStepId(step.id)}
+                onBlur={() => setHoveredStepId(prev => prev === step.id ? undefined : prev)}
                 style={{
                   left: X * zoom,
                   top: (positions.get(step.id) ?? TOP) * zoom,
                   width: W * zoom,
                   height: H * zoom,
-                  fontSize: Math.max(9, 12 * zoom),
-                  padding: `${8 * zoom}px ${10 * zoom}px ${8 * zoom}px ${14 * zoom}px`,
+                  fontSize: Math.max(10, 12.5 * zoom),
+                  padding: `${10 * zoom}px ${12 * zoom}px`,
                 }}
               >
                 <span className="sdshWfNodeTop">
-                  <strong className="sdshWfNodeTitle">
-                    {String(index + 1).padStart(2, '0')} {step.title}
-                  </strong>
-                  {nodeStatus === 'running' && <span className="sdshWfPulseDot" aria-hidden="true" />}
+                  <span className="sdshWfNodeIndex">{String(index + 1).padStart(2, '0')}</span>
+                  <strong className="sdshWfNodeTitle">{step.title}</strong>
+                  <span className="sdshWfStatusDot" data-status={nodeStatus} title={t(nodeStatus)} aria-hidden="true" />
                 </span>
-                <span className="sdshWfNodeChips">
-                  <span className="sdshWfChip" data-policy={step.agentPolicy}>{t(step.agentPolicy)}</span>
-                  {flags && <span className="sdshWfChipMeta">{flags}</span>}
-                </span>
-                <span className="sdshWfNodeFooter">
-                  <span className="sdshWfNodeStatus">{t(nodeStatus)}</span>
-                  {routeText && <span className="sdshWfNodeModel">{routeText}</span>}
+                <span className="sdshWfNodeSub">
+                  <span className="sdshWfNodeSubtitle">{subtitle}</span>
+                  {current && run && (
+                    <span className="sdshWfNodeStateTag" data-status={nodeStatus}>{t(nodeStatus)}</span>
+                  )}
                 </span>
               </button>
             )

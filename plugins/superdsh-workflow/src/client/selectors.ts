@@ -1,0 +1,182 @@
+import type { RunSummary, WorkflowSuggestion } from '../types.ts'
+import { formatElapsed } from './locales.ts'
+import type { Translate } from './locales.ts'
+import { isActiveRunStatus } from './store.ts'
+import type { WorkflowClientSnapshot } from './store.ts'
+
+export type SidebarTone = 'running' | 'warn' | 'done' | 'error' | 'idle'
+
+export interface SidebarRowView {
+  readonly kind: 'run' | 'suggestion'
+  readonly tone: SidebarTone
+  readonly badgeText: string
+  readonly templateName: string
+  readonly stepLine: string
+  readonly statusLine: string
+  readonly run?: RunSummary
+  readonly suggestion?: WorkflowSuggestion
+}
+
+export interface NavBadgeState {
+  readonly visible: boolean
+  readonly count: number
+  readonly label: string
+  readonly tone: 'warn' | 'running'
+}
+
+export interface TurnTailSelection {
+  readonly suggestions: readonly WorkflowSuggestion[]
+  readonly runs: readonly RunSummary[]
+}
+
+export interface DockSelection {
+  readonly activeRun?: RunSummary
+  readonly unanchoredSuggestion?: WorkflowSuggestion
+}
+
+export function getNavBadgeState(
+  snapshot: Pick<WorkflowClientSnapshot, 'activeCount' | 'attentionCount'>,
+): NavBadgeState {
+  if (snapshot.activeCount <= 0) {
+    return { visible: false, count: 0, label: '', tone: 'running' }
+  }
+  return {
+    visible: true,
+    count: snapshot.activeCount,
+    label: snapshot.activeCount > 99 ? '99+' : String(snapshot.activeCount),
+    tone: snapshot.attentionCount > 0 ? 'warn' : 'running',
+  }
+}
+
+export function getSidebarRowView(
+  snapshot: Pick<WorkflowClientSnapshot, 'runsBySession' | 'suggestionsBySession'>,
+  sessionId: string,
+  t: Translate,
+  nowMs: number,
+): SidebarRowView | null {
+  const runs = snapshot.runsBySession[sessionId]
+  const latestRun = runs?.[0]
+  if (latestRun) {
+    const stepNo = Math.min(Math.max(latestRun.stepIndex + 1, 1), Math.max(latestRun.totalSteps, 1))
+    const stepFrac = `${stepNo}/${Math.max(latestRun.totalSteps, 1)}`
+    const elapsedMs = latestRun.status === 'running'
+      ? Math.max(0, nowMs - (latestRun.activeStepStartedAt ?? latestRun.updatedAt))
+      : Math.max(0, latestRun.updatedAt - latestRun.createdAt)
+    const elapsedText = formatElapsed(elapsedMs)
+    let tone: SidebarTone = 'idle'
+    let badgeText = stepFrac
+    switch (latestRun.status) {
+      case 'running':
+        tone = 'running'
+        badgeText = stepFrac
+        break
+      case 'waiting_review':
+        tone = 'warn'
+        badgeText = t('sidebarBadgeReview')
+        break
+      case 'waiting_pick':
+        tone = 'warn'
+        badgeText = t('sidebarBadgePick')
+        break
+      case 'waiting_input':
+        tone = 'warn'
+        badgeText = t('sidebarBadgeInput')
+        break
+      case 'completed':
+        tone = 'done'
+        badgeText = t('sidebarBadgeDone')
+        break
+      case 'failed':
+      case 'interrupted':
+        tone = 'error'
+        badgeText = t('sidebarBadgeFail')
+        break
+      case 'cancelled':
+        tone = 'idle'
+        badgeText = t('sidebarBadgeCancelled')
+        break
+    }
+    const paddedStep = `${String(stepNo).padStart(2, '0')}/${String(Math.max(latestRun.totalSteps, 1)).padStart(2, '0')}`
+    return {
+      kind: 'run',
+      tone,
+      badgeText,
+      templateName: latestRun.templateName,
+      stepLine: `${paddedStep} · ${latestRun.stepTitle}`,
+      statusLine: `${t(latestRun.status)} · ${elapsedText}`,
+      run: latestRun,
+    }
+  }
+
+  const pendingSuggestion = snapshot.suggestionsBySession[sessionId]?.find(item => item.status === 'pending')
+  if (pendingSuggestion) {
+    return {
+      kind: 'suggestion',
+      tone: 'warn',
+      badgeText: t('sidebarBadgeReady'),
+      templateName: pendingSuggestion.templateName,
+      stepLine: `${pendingSuggestion.stepsPreview.length} ${t('stepsCount')}`,
+      statusLine: t('suggestionTag'),
+      suggestion: pendingSuggestion,
+    }
+  }
+
+  return null
+}
+
+/**
+ * Select the suggestion created by a specific `/workflow` command invocation.
+ */
+export function selectCommandSuggestion(
+  snapshot: Pick<WorkflowClientSnapshot, 'suggestionsBySession'>,
+  sessionId: string,
+  commandId: string,
+): WorkflowSuggestion | undefined {
+  return snapshot.suggestionsBySession[sessionId]?.find(item => item.commandId === commandId)
+}
+
+/**
+ * Select workflow cards anchored to a specific conversation turn without duplicating
+ * slash-command suggestions (owned by `conversation.chat.commandview`).
+ */
+export function selectTurnTailItems(
+  snapshot: Pick<WorkflowClientSnapshot, 'runsBySession' | 'suggestionsBySession'>,
+  sessionId: string,
+  turnNumber: number,
+): TurnTailSelection {
+  const sessionSuggestions = snapshot.suggestionsBySession[sessionId] ?? []
+  const suggestions = sessionSuggestions
+    .filter(item => item.commandId === undefined && item.turn === turnNumber)
+    .sort((a, b) => a.createdAt - b.createdAt)
+
+  const linkedAnchoredRunIds = new Set(
+    sessionSuggestions
+      .filter(item => item.turn !== undefined || item.commandId !== undefined)
+      .map(item => item.runId)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0),
+  )
+
+  const runs = turnNumber === 1
+    ? (snapshot.runsBySession[sessionId] ?? []).filter(
+      run => !linkedAnchoredRunIds.has(run.id) && (run.origin === 'workspace_panel' || run.origin === 'chat'),
+    )
+    : []
+
+  return { suggestions, runs }
+}
+
+/**
+ * Select dock content above the composer:
+ * - Active run compact status bar (always helpful when scrolled down).
+ * - Unanchored pending suggestion fallback ONLY when it has neither `turn` nor `commandId`.
+ */
+export function selectDockState(
+  snapshot: Pick<WorkflowClientSnapshot, 'runsBySession' | 'suggestionsBySession'>,
+  sessionId: string,
+): DockSelection {
+  const activeRun = (snapshot.runsBySession[sessionId] ?? []).find(run => isActiveRunStatus(run.status))
+  const unanchoredSuggestion = (snapshot.suggestionsBySession[sessionId] ?? []).find(
+    item => item.status === 'pending' && item.commandId === undefined && item.turn === undefined,
+  )
+  return { activeRun, unanchoredSuggestion }
+}

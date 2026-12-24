@@ -3,8 +3,8 @@ import type { StepTransition, WorkflowRun, WorkflowStepDef, WorkflowTemplate } f
 
 export const X = 28
 export const W = 284
-export const H = 90
-export const GAP = 56
+export const H = 76
+export const GAP = 48
 export const TOP = 24
 export const BOTTOM = 52
 export const LANE_START = X + W + 38
@@ -292,4 +292,36 @@ export function computeDagLayout(template: WorkflowTemplate, run?: WorkflowRun):
   const height = endY + BOTTOM
 
   return { positions, endY, finishCenterY, adjacentEdges, routedEdges, width, height }
+}
+
+export interface RoutedEdgeVisibilityOptions {
+  readonly selectedStepId?: string
+  readonly hoveredStepId?: string
+  readonly showAllReturnEdges?: boolean
+}
+
+/**
+ * Keep the vertical workflow canvas calm by hiding untriggered return/side edges
+ * until the user hovers, focuses, or selects an incident node, the edge has been
+ * taken (`usedRetries > 0`), or the template editor explicitly opts in to show all.
+ */
+export function shouldShowRoutedEdge(
+  edge: Pick<RoutedEdge, 'step' | 'edge' | 'usedRetries'>,
+  options: RoutedEdgeVisibilityOptions,
+): boolean {
+  if (options.showAllReturnEdges) return true
+  if (edge.usedRetries > 0) return true
+  if (
+    options.hoveredStepId !== undefined
+    && (edge.step.id === options.hoveredStepId || edge.edge.targetStepId === options.hoveredStepId)
+  ) {
+    return true
+  }
+  if (
+    options.selectedStepId !== undefined
+    && (edge.step.id === options.selectedStepId || edge.edge.targetStepId === options.selectedStepId)
+  ) {
+    return true
+  }
+  return false
 }

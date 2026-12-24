@@ -1,0 +1,600 @@
+import type {
+  ExecutionMode,
+  RunSummary,
+  WorkflowEvent,
+  WorkflowRun,
+  WorkflowRunStatus,
+  WorkflowStatePayload,
+  WorkflowSuggestion,
+  WorkflowTemplate,
+} from '../types.ts'
+import { api, WORKFLOW_EVENTS_URL } from './api.ts'
+import type { StartRunInput, StartSuggestionResponse, WorkflowApiClient } from './api.ts'
+
+const RECONNECT_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000] as const
+const FALLBACK_POLL_MS = 2_500
+
+const ACTIVE_STATUSES = new Set<WorkflowRunStatus>(['running', 'waiting_pick', 'waiting_review', 'waiting_input'])
+const ATTENTION_STATUSES = new Set<WorkflowRunStatus>(['waiting_pick', 'waiting_review', 'waiting_input'])
+const RETRYABLE_ERRORS = new Set([
+  'invalid_report',
+  'executor_failed',
+  'step_timeout',
+  'provider_step_failed',
+  'step_aborted',
+  'step_max_tokens',
+  'step_refusal',
+  'output_too_large',
+])
+
+export type WorkflowTab = 'runs' | 'templates'
+
+export interface WorkflowClientError {
+  readonly code: string
+  readonly detail?: string
+}
+
+export interface StartingDraft {
+  readonly template: WorkflowTemplate
+  readonly task: string
+  readonly cwd: string
+  readonly mode: ExecutionMode
+  readonly startedAt: number
+}
+
+export interface WorkflowClientSnapshot {
+  readonly status: 'idle' | 'loading' | 'ready' | 'error'
+  readonly error: WorkflowClientError | null
+  readonly state: WorkflowStatePayload | null
+  readonly runsById: Readonly<Record<string, WorkflowRun>>
+  readonly runsBySession: Readonly<Record<string, readonly RunSummary[]>>
+  readonly suggestionsBySession: Readonly<Record<string, readonly WorkflowSuggestion[]>>
+  readonly activeCount: number
+  readonly attentionCount: number
+  readonly focusedRunId: string | null
+  readonly activeTab: WorkflowTab
+  readonly startingDraft: StartingDraft | null
+}
+
+export interface EventSourceLike {
+  onopen: ((event: Event) => void) | null
+  onmessage: ((event: MessageEvent<string>) => void) | null
+  onerror: ((event: Event) => void) | null
+  addEventListener(type: string, listener: (event: MessageEvent<string>) => void): void
+  removeEventListener?(type: string, listener: (event: MessageEvent<string>) => void): void
+  close(): void
+}
+
+export interface WorkflowClientStoreOptions {
+  readonly client?: WorkflowApiClient
+  readonly createEventSource?: (url: string) => EventSourceLike | null
+  readonly pollIntervalMs?: number
+}
+
+const INITIAL_SNAPSHOT: WorkflowClientSnapshot = {
+  status: 'idle',
+  error: null,
+  state: null,
+  runsById: {},
+  runsBySession: {},
+  suggestionsBySession: {},
+  activeCount: 0,
+  attentionCount: 0,
+  focusedRunId: null,
+  activeTab: 'runs',
+  startingDraft: null,
+}
+
+export function isActiveRunStatus(status: WorkflowRunStatus): boolean {
+  return ACTIVE_STATUSES.has(status)
+}
+
+export function isAttentionRunStatus(status: WorkflowRunStatus): boolean {
+  return ATTENTION_STATUSES.has(status)
+}
+
+export function isRetryableRun(run: Pick<WorkflowRun, 'status' | 'error'>): boolean {
+  return run.status === 'interrupted' || (run.status === 'failed' && RETRYABLE_ERRORS.has(run.error ?? ''))
+}
+
+export function summarizeRun(run: WorkflowRun): RunSummary {
+  const stepIndex = run.template.steps.findIndex(step => step.id === run.stepId)
+  const step = stepIndex >= 0 ? run.template.steps[stepIndex] : undefined
+  const completedSteps = new Set(
+    run.turns.filter(turn => turn.finishedAt !== undefined && turn.report !== undefined).map(turn => turn.stepId),
+  ).size
+  const lastTurn = run.turns.at(-1)
+  return {
+    id: run.id,
+    status: run.status,
+    createdAt: run.createdAt,
+    updatedAt: run.updatedAt,
+    executionMode: run.executionMode,
+    templateId: run.template.id,
+    templateName: run.template.name,
+    task: run.task,
+    cwd: run.cwd,
+    stepId: run.stepId,
+    stepTitle: step?.title ?? run.stepId,
+    stepIndex,
+    totalSteps: run.template.steps.length,
+    completedSteps,
+    activeStepStartedAt: run.status === 'running' ? lastTurn?.startedAt : undefined,
+    sessionId: run.sessionId,
+    origin: run.origin,
+    summaryTitle: run.summaryTitle,
+    needsAttention: ATTENTION_STATUSES.has(run.status) || run.status === 'failed',
+  }
+}
+
+export function toClientError(cause: unknown): WorkflowClientError {
+  return {
+    code: cause instanceof Error ? cause.message : 'unknown',
+    detail: cause instanceof Error && typeof cause.cause === 'string' ? cause.cause : undefined,
+  }
+}
+
+function indexState(state: WorkflowStatePayload | null): Pick<
+  WorkflowClientSnapshot,
+  'runsBySession' | 'suggestionsBySession' | 'activeCount' | 'attentionCount'
+> {
+  if (!state) {
+    return { runsBySession: {}, suggestionsBySession: {}, activeCount: 0, attentionCount: 0 }
+  }
+  const runsMap: Record<string, RunSummary[]> = {}
+  let activeCount = 0
+  let attentionCount = 0
+  for (const run of state.runs) {
+    if (ACTIVE_STATUSES.has(run.status)) activeCount += 1
+    if (ATTENTION_STATUSES.has(run.status)) attentionCount += 1
+    if (run.sessionId) {
+      const list = runsMap[run.sessionId] ?? (runsMap[run.sessionId] = [])
+      list.push(run)
+    }
+  }
+  for (const list of Object.values(runsMap)) list.sort((a, b) => b.updatedAt - a.updatedAt)
+
+  const suggestionsMap: Record<string, WorkflowSuggestion[]> = {}
+  for (const suggestion of state.suggestions) {
+    const list = suggestionsMap[suggestion.sessionId] ?? (suggestionsMap[suggestion.sessionId] = [])
+    list.push(suggestion)
+  }
+  for (const list of Object.values(suggestionsMap)) list.sort((a, b) => b.updatedAt - a.updatedAt)
+
+  return {
+    runsBySession: runsMap,
+    suggestionsBySession: suggestionsMap,
+    activeCount,
+    attentionCount,
+  }
+}
+
+function parseWorkflowEvent(raw: string): WorkflowEvent | undefined {
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null) return undefined
+    const record = parsed as { kind?: unknown; runId?: unknown; suggestionId?: unknown; sessionId?: unknown }
+    if (record.kind === 'state') return { kind: 'state' }
+    if (record.kind === 'run' && typeof record.runId === 'string' && record.runId.length > 0) {
+      return {
+        kind: 'run',
+        runId: record.runId,
+        ...(typeof record.sessionId === 'string' && record.sessionId.length > 0 ? { sessionId: record.sessionId } : {}),
+      }
+    }
+    if (
+      record.kind === 'suggestion'
+      && typeof record.suggestionId === 'string'
+      && record.suggestionId.length > 0
+      && typeof record.sessionId === 'string'
+      && record.sessionId.length > 0
+    ) {
+      return { kind: 'suggestion', suggestionId: record.suggestionId, sessionId: record.sessionId }
+    }
+  } catch {
+    // Malformed SSE frames are ignored so the stream stays alive.
+  }
+  return undefined
+}
+
+function defaultEventSource(url: string): EventSourceLike | null {
+  if (typeof EventSource === 'undefined') return null
+  return new EventSource(url, { withCredentials: true }) as unknown as EventSourceLike
+}
+
+export class WorkflowClientStore {
+  private readonly client: WorkflowApiClient
+  private readonly createEventSource: (url: string) => EventSourceLike | null
+  private readonly pollIntervalMs: number
+  private snapshot: WorkflowClientSnapshot = INITIAL_SNAPSHOT
+  private readonly listeners = new Set<() => void>()
+  private readonly runWatchers = new Map<string, number>()
+  private readonly runControllers = new Map<string, AbortController>()
+  private readonly runGenerations = new Map<string, number>()
+  private stateController: AbortController | null = null
+  private stateGeneration = 0
+  private eventSource: EventSourceLike | null = null
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  private pollTimer: ReturnType<typeof setInterval> | null = null
+  private reconnectAttempt = 0
+  private disposed = false
+
+  constructor(options: WorkflowClientStoreOptions = {}) {
+    this.client = options.client ?? api
+    this.createEventSource = options.createEventSource ?? defaultEventSource
+    this.pollIntervalMs = options.pollIntervalMs ?? FALLBACK_POLL_MS
+  }
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    if (this.disposed) return () => {}
+    this.listeners.add(listener)
+    if (this.listeners.size === 1) {
+      this.openStream()
+      if (this.snapshot.status === 'idle') void this.ensureLoaded()
+      this.syncFallbackPoll()
+    }
+    return () => {
+      this.listeners.delete(listener)
+      if (this.listeners.size === 0) {
+        this.closeStream()
+        this.stopFallbackPoll()
+      }
+    }
+  }
+
+  readonly getSnapshot = (): WorkflowClientSnapshot => this.snapshot
+
+  private emit(patch: Partial<WorkflowClientSnapshot>): void {
+    if (this.disposed) return
+    const nextState = 'state' in patch ? (patch.state ?? null) : this.snapshot.state
+    const derived = 'state' in patch ? indexState(nextState) : undefined
+    this.snapshot = {
+      ...this.snapshot,
+      ...patch,
+      ...(derived ?? {}),
+    }
+    this.syncFallbackPoll()
+    for (const listener of this.listeners) listener()
+  }
+
+  private hasRunningWork(): boolean {
+    if (this.snapshot.startingDraft !== null) return true
+    if (this.snapshot.state?.runs.some(item => item.status === 'running')) return true
+    for (const runId of this.runWatchers.keys()) {
+      if (this.snapshot.runsById[runId]?.status === 'running') return true
+    }
+    return false
+  }
+
+  private syncFallbackPoll(): void {
+    if (this.disposed || this.listeners.size === 0 || !this.hasRunningWork()) {
+      this.stopFallbackPoll()
+      return
+    }
+    if (this.pollTimer !== null) return
+    this.pollTimer = setInterval(() => {
+      if (this.disposed || this.listeners.size === 0) {
+        this.stopFallbackPoll()
+        return
+      }
+      void this.refreshState()
+      const watched = new Set<string>(this.runWatchers.keys())
+      if (this.snapshot.focusedRunId) watched.add(this.snapshot.focusedRunId)
+      for (const runId of watched) {
+        const cached = this.snapshot.runsById[runId]
+        const summary = this.snapshot.state?.runs.find(item => item.id === runId)
+        if (cached?.status === 'running' || summary?.status === 'running') {
+          void this.fetchRun(runId)
+        }
+      }
+    }, this.pollIntervalMs)
+  }
+
+  private stopFallbackPoll(): void {
+    if (this.pollTimer !== null) {
+      clearInterval(this.pollTimer)
+      this.pollTimer = null
+    }
+  }
+
+  private handleEvent = (raw: string): void => {
+    this.reconnectAttempt = 0
+    const parsed = parseWorkflowEvent(raw)
+    if (!parsed) return
+    if (parsed.kind === 'state' || parsed.kind === 'suggestion') {
+      void this.refreshState()
+      return
+    }
+    if (parsed.kind === 'run') {
+      void this.refreshState()
+      const shouldFetch = this.runWatchers.has(parsed.runId)
+        || this.snapshot.focusedRunId === parsed.runId
+        || Object.hasOwn(this.snapshot.runsById, parsed.runId)
+      if (shouldFetch) void this.fetchRun(parsed.runId)
+    }
+  }
+
+  private openStream(): void {
+    if (this.disposed || this.eventSource !== null) return
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
+    const source = this.createEventSource(WORKFLOW_EVENTS_URL)
+    if (!source) return
+    this.eventSource = source
+    const onWorkflowEvent = (event: MessageEvent<string>) => {
+      this.handleEvent(event.data)
+    }
+    source.onopen = () => {
+      this.reconnectAttempt = 0
+    }
+    source.addEventListener('workflow', onWorkflowEvent)
+    source.onmessage = onWorkflowEvent
+    source.onerror = () => {
+      if (this.eventSource !== source) return
+      source.close()
+      this.eventSource = null
+      if (this.disposed || this.listeners.size === 0) return
+      const delay = RECONNECT_DELAYS_MS[Math.min(this.reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)]!
+      this.reconnectAttempt += 1
+      this.reconnectTimer = setTimeout(() => {
+        this.reconnectTimer = null
+        this.openStream()
+      }, delay)
+    }
+  }
+
+  private closeStream(): void {
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
+    if (this.eventSource !== null) {
+      this.eventSource.close()
+      this.eventSource = null
+    }
+    this.reconnectAttempt = 0
+  }
+
+  ensureLoaded(): Promise<void> {
+    if (this.snapshot.status === 'ready' || this.snapshot.status === 'loading') return Promise.resolve()
+    return this.refreshState()
+  }
+
+  async refreshState(): Promise<void> {
+    if (this.disposed) return
+    this.stateController?.abort()
+    const controller = new AbortController()
+    this.stateController = controller
+    const generation = ++this.stateGeneration
+    if (this.snapshot.state === null) this.emit({ status: 'loading', error: null })
+    try {
+      const payload = await this.client.state(controller.signal)
+      if (this.disposed || controller.signal.aborted || generation !== this.stateGeneration) return
+      this.emit({ status: 'ready', error: null, state: payload })
+    } catch (cause) {
+      if (this.disposed || controller.signal.aborted || generation !== this.stateGeneration) return
+      this.emit({
+        status: this.snapshot.state === null ? 'error' : 'ready',
+        error: toClientError(cause),
+      })
+    } finally {
+      if (this.stateController === controller) this.stateController = null
+    }
+  }
+
+  async fetchRun(runId: string): Promise<WorkflowRun | undefined> {
+    if (this.disposed || !runId) return undefined
+    this.runControllers.get(runId)?.abort()
+    const controller = new AbortController()
+    this.runControllers.set(runId, controller)
+    const generation = (this.runGenerations.get(runId) ?? 0) + 1
+    this.runGenerations.set(runId, generation)
+    try {
+      const next = await this.client.run(runId, controller.signal)
+      if (this.disposed || controller.signal.aborted || this.runGenerations.get(runId) !== generation) return undefined
+      this.upsertRun(next)
+      return next
+    } catch {
+      return undefined
+    } finally {
+      if (this.runControllers.get(runId) === controller) this.runControllers.delete(runId)
+    }
+  }
+
+  watchRun(runId: string): () => void {
+    if (this.disposed || !runId) return () => {}
+    const count = this.runWatchers.get(runId) ?? 0
+    this.runWatchers.set(runId, count + 1)
+    if (!Object.hasOwn(this.snapshot.runsById, runId)) {
+      void this.fetchRun(runId)
+    }
+    this.syncFallbackPoll()
+    let active = true
+    return () => {
+      if (!active) return
+      active = false
+      const current = this.runWatchers.get(runId)
+      if (current === undefined) return
+      if (current <= 1) {
+        this.runWatchers.delete(runId)
+        this.runControllers.get(runId)?.abort()
+        this.runControllers.delete(runId)
+      } else {
+        this.runWatchers.set(runId, current - 1)
+      }
+      this.syncFallbackPoll()
+    }
+  }
+
+  upsertRun(run: WorkflowRun): void {
+    if (this.disposed) return
+    const existing = this.snapshot.runsById[run.id]
+    if (existing && existing.revision > run.revision) return
+    const runsById = { ...this.snapshot.runsById, [run.id]: run }
+    const summary = summarizeRun(run)
+    const nextState = this.snapshot.state
+      ? {
+        ...this.snapshot.state,
+        runs: [summary, ...this.snapshot.state.runs.filter(item => item.id !== run.id)].slice(0, 100),
+      }
+      : null
+    this.emit({
+      runsById,
+      ...(nextState ? { state: nextState } : {}),
+    })
+  }
+
+  private upsertSuggestion(suggestion: WorkflowSuggestion): void {
+    if (this.disposed || !this.snapshot.state) return
+    const nextSuggestions = [
+      suggestion,
+      ...this.snapshot.state.suggestions.filter(item => item.id !== suggestion.id),
+    ].slice(0, 200)
+    this.emit({
+      state: {
+        ...this.snapshot.state,
+        suggestions: nextSuggestions,
+      },
+    })
+  }
+
+  upsertTemplate(template: WorkflowTemplate): void {
+    if (this.disposed || !this.snapshot.state) return
+    this.emit({
+      state: {
+        ...this.snapshot.state,
+        templates: [...this.snapshot.state.templates.filter(item => item.id !== template.id), template],
+      },
+    })
+  }
+
+  removeTemplate(id: string): void {
+    if (this.disposed || !this.snapshot.state) return
+    this.emit({
+      state: {
+        ...this.snapshot.state,
+        templates: this.snapshot.state.templates.filter(item => item.id !== id),
+      },
+    })
+  }
+
+  setActiveTab(tab: WorkflowTab): void {
+    if (this.snapshot.activeTab === tab) return
+    this.emit({ activeTab: tab })
+  }
+
+  focusRun(runId: string | null): void {
+    this.emit({
+      activeTab: 'runs',
+      focusedRunId: runId,
+      startingDraft: null,
+    })
+    if (runId) void this.fetchRun(runId)
+  }
+
+  async startRunOptimistic(template: WorkflowTemplate, input: StartRunInput): Promise<WorkflowRun> {
+    if (this.disposed) throw new Error('workflow_unavailable')
+    const draft: StartingDraft = {
+      template,
+      task: input.task,
+      cwd: input.cwd,
+      mode: input.executionMode ?? 'simulated',
+      startedAt: Date.now(),
+    }
+    this.emit({
+      activeTab: 'runs',
+      startingDraft: draft,
+      error: null,
+    })
+    try {
+      const created = await this.client.start(input)
+      if (this.disposed) return created
+      const runsById = { ...this.snapshot.runsById, [created.id]: created }
+      const summary = summarizeRun(created)
+      const nextState = this.snapshot.state
+        ? {
+          ...this.snapshot.state,
+          runs: [summary, ...this.snapshot.state.runs.filter(item => item.id !== created.id)].slice(0, 100),
+        }
+        : null
+      this.emit({
+        activeTab: 'runs',
+        focusedRunId: created.id,
+        startingDraft: null,
+        runsById,
+        ...(nextState ? { state: nextState } : {}),
+      })
+      return created
+    } catch (cause) {
+      if (!this.disposed) this.emit({ startingDraft: null })
+      throw cause
+    }
+  }
+
+  async startSuggestion(id: string, executionMode?: ExecutionMode): Promise<StartSuggestionResponse> {
+    const result = await this.client.startSuggestion(id, executionMode)
+    if (!this.disposed) {
+      this.upsertSuggestion(result.suggestion)
+      this.upsertRun(result.run)
+    }
+    return result
+  }
+
+  async dismissSuggestion(id: string): Promise<WorkflowSuggestion> {
+    const dismissed = await this.client.dismissSuggestion(id)
+    if (!this.disposed) this.upsertSuggestion(dismissed)
+    return dismissed
+  }
+
+  async performRunAction(
+    run: WorkflowRun,
+    method: 'pick' | 'review' | 'input' | 'cancel' | 'retry',
+    data?: object,
+  ): Promise<WorkflowRun> {
+    try {
+      const next = await this.client.action(method, run, undefined, data)
+      if (!this.disposed) this.upsertRun(next)
+      return next
+    } catch (cause) {
+      if (!this.disposed && cause instanceof Error && cause.message === 'stale_run_revision') {
+        await this.fetchRun(run.id)
+      }
+      throw cause
+    }
+  }
+
+  async saveTemplate(template: WorkflowTemplate): Promise<WorkflowTemplate> {
+    const saved = await this.client.saveTemplate({ ...template, builtin: false })
+    if (!this.disposed) this.upsertTemplate(saved)
+    return saved
+  }
+
+  async importTemplate(document: string): Promise<WorkflowTemplate> {
+    const saved = await this.client.importFlow(document)
+    if (!this.disposed) this.upsertTemplate(saved)
+    return saved
+  }
+
+  async deleteTemplate(id: string): Promise<void> {
+    await this.client.deleteTemplate(id)
+    if (!this.disposed) this.removeTemplate(id)
+  }
+
+  exportTemplate(id: string): Promise<{ document: string }> {
+    return this.client.exportFlow(id)
+  }
+
+  dispose(): void {
+    this.disposed = true
+    this.closeStream()
+    this.stopFallbackPoll()
+    this.stateController?.abort()
+    this.stateController = null
+    for (const controller of this.runControllers.values()) controller.abort()
+    this.runControllers.clear()
+    this.runWatchers.clear()
+    this.listeners.clear()
+  }
+}
