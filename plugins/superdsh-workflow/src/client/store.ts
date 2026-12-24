@@ -50,6 +50,7 @@ export interface WorkflowClientSnapshot {
   readonly runsBySession: Readonly<Record<string, readonly RunSummary[]>>
   readonly suggestionsBySession: Readonly<Record<string, readonly WorkflowSuggestion[]>>
   readonly mountedSuggestionIds: ReadonlySet<string>
+  readonly mountedRunIds: ReadonlySet<string>
   readonly activeCount: number
   readonly attentionCount: number
   readonly focusedRunId: string | null
@@ -77,7 +78,7 @@ export interface WorkflowClientStoreOptions {
   readonly reconnectDelaysMs?: readonly number[]
 }
 
-const EMPTY_MOUNTED_SUGGESTIONS: ReadonlySet<string> = new Set()
+const EMPTY_MOUNTED_IDS: ReadonlySet<string> = new Set()
 
 const INITIAL_SNAPSHOT: WorkflowClientSnapshot = {
   status: 'idle',
@@ -86,7 +87,8 @@ const INITIAL_SNAPSHOT: WorkflowClientSnapshot = {
   runsById: {},
   runsBySession: {},
   suggestionsBySession: {},
-  mountedSuggestionIds: EMPTY_MOUNTED_SUGGESTIONS,
+  mountedSuggestionIds: EMPTY_MOUNTED_IDS,
+  mountedRunIds: EMPTY_MOUNTED_IDS,
   activeCount: 0,
   attentionCount: 0,
   focusedRunId: null,
@@ -318,6 +320,7 @@ export class WorkflowClientStore {
   private readonly pendingRunRefetch = new Set<string>()
   private readonly lastStaleRefetchSignature = new Map<string, string>()
   private readonly inlineSuggestions = new Map<string, number>()
+  private readonly inlineRuns = new Map<string, number>()
   private readonly sessionWatchers = new Map<string, number>()
   private readonly sessionControllers = new Map<string, AbortController>()
   private readonly sessionGenerations = new Map<string, number>()
@@ -747,11 +750,43 @@ export class WorkflowClientStore {
         this.inlineSuggestions.delete(suggestionId)
         this.emit({
           mountedSuggestionIds: this.inlineSuggestions.size === 0
-            ? EMPTY_MOUNTED_SUGGESTIONS
+            ? EMPTY_MOUNTED_IDS
             : new Set(this.inlineSuggestions.keys()),
         })
       } else {
         this.inlineSuggestions.set(suggestionId, current - 1)
+      }
+    }
+  }
+
+  /**
+   * Track inline run cards currently mounted inside the transcript (`commandview` / `turnTail`).
+   * While a session's latest/active run has no inline card mounted (for example in a blank Hero
+   * session where `turn/start` has not occurred), `WorkflowSessionDock` renders the full run card
+   * (active or terminal) and yields automatically once an inline card mounts for that run.
+   */
+  registerInlineRun(runId: string): () => void {
+    if (this.disposed || !runId) return () => {}
+    const count = this.inlineRuns.get(runId) ?? 0
+    this.inlineRuns.set(runId, count + 1)
+    if (count === 0) {
+      this.emit({ mountedRunIds: new Set(this.inlineRuns.keys()) })
+    }
+    let active = true
+    return () => {
+      if (!active) return
+      active = false
+      const current = this.inlineRuns.get(runId)
+      if (current === undefined) return
+      if (current <= 1) {
+        this.inlineRuns.delete(runId)
+        this.emit({
+          mountedRunIds: this.inlineRuns.size === 0
+            ? EMPTY_MOUNTED_IDS
+            : new Set(this.inlineRuns.keys()),
+        })
+      } else {
+        this.inlineRuns.set(runId, current - 1)
       }
     }
   }
@@ -985,6 +1020,7 @@ export class WorkflowClientStore {
     this.pendingRunRefetch.clear()
     this.lastStaleRefetchSignature.clear()
     this.inlineSuggestions.clear()
+    this.inlineRuns.clear()
     this.listeners.clear()
   }
 }

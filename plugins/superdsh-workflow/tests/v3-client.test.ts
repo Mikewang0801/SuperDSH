@@ -985,20 +985,50 @@ test('coalesced stale follow-up fetch does not loop infinitely if server repeate
   store.dispose()
 })
 
-test('blank Hero session renders /workflow run pending suggestion in dock fallback and yields with zero duplicates when commandview mounts', async () => {
-  const heroSuggestion = makeSuggestion({
-    id: 'sug-hero-cmd',
+test('blank Hero session renders /workflow run pending suggestion, active run, concurrent second suggestion, and terminal run in dock fallback, then yields cleanly when transcript mounts', async () => {
+  const heroSuggestion1 = makeSuggestion({
+    id: 'sug-hero-cmd-1',
     sessionId: 'sess-hero',
     commandId: 'cmd-hero-1',
     turn: 0,
     source: 'slash_command',
     status: 'pending',
+    updatedAt: 2_000,
   })
+  const heroSuggestion2 = makeSuggestion({
+    id: 'sug-hero-cmd-2',
+    sessionId: 'sess-hero',
+    commandId: 'cmd-hero-2',
+    turn: 0,
+    source: 'slash_command',
+    status: 'pending',
+    title: 'Second Hero Task',
+    task: 'Second Hero Task',
+    updatedAt: 4_000,
+  })
+  const heroRun1 = makeRun({
+    id: 'run-hero-1',
+    sessionId: 'sess-hero',
+    origin: 'chat',
+    suggestionId: 'sug-hero-cmd-1',
+    status: 'waiting_review',
+    revision: 2,
+    updatedAt: 3_000,
+  })
+
+  let suggestions: WorkflowSuggestion[] = [heroSuggestion1]
+  let runs: RunSummary[] = []
 
   const store = new WorkflowClientStore({
     client: createFakeClient({
-      state: async () => makeState({ suggestions: [heroSuggestion] }),
-      sessionStatus: async () => ({ runs: [], suggestions: [heroSuggestion] }),
+      state: async () => makeState({ runs, suggestions }),
+      sessionStatus: async () => ({ runs, suggestions }),
+      startSuggestion: async () => {
+        const started: WorkflowSuggestion = { ...heroSuggestion1, status: 'started', runId: heroRun1.id, updatedAt: 3_000 }
+        suggestions = [started]
+        runs = [summarizeRun(heroRun1)]
+        return { suggestion: started, run: heroRun1 }
+      },
     }),
     createEventSource: () => null,
     pollIntervalMs: 60_000,
@@ -1006,25 +1036,63 @@ test('blank Hero session renders /workflow run pending suggestion in dock fallba
 
   await store.refreshState()
 
-  // Blank Hero: commandview is NOT mounted -> mountedSuggestionIds is empty -> dock shows pending card
-  assert.equal(store.getSnapshot().mountedSuggestionIds.has('sug-hero-cmd'), false)
-  assert.equal(selectDockState(store.getSnapshot(), 'sess-hero').unanchoredSuggestion?.id, 'sug-hero-cmd')
+  // 1. Blank Hero before start: commandview not mounted -> dock shows pending suggestion card
+  assert.equal(store.getSnapshot().mountedSuggestionIds.has('sug-hero-cmd-1'), false)
+  assert.equal(store.getSnapshot().mountedRunIds.has('run-hero-1'), false)
+  const beforeStart = selectDockState(store.getSnapshot(), 'sess-hero')
+  assert.equal(beforeStart.unanchoredSuggestion?.id, 'sug-hero-cmd-1')
+  assert.equal(beforeStart.fallbackRun, undefined)
+  assert.equal(beforeStart.activeRun, undefined)
 
-  // User exits blank Hero and commandview mounts -> registers inline card -> dock immediately yields (0 duplicates)
-  const unreg1 = store.registerInlineSuggestion('sug-hero-cmd')
-  const unreg2 = store.registerInlineSuggestion('sug-hero-cmd')
-  assert.equal(store.getSnapshot().mountedSuggestionIds.has('sug-hero-cmd'), true)
-  assert.equal(selectDockState(store.getSnapshot(), 'sess-hero').unanchoredSuggestion, undefined)
+  // 2. Start first suggestion without sending a regular message: dock keeps full fallbackRun bound to same runId + suggestion
+  await store.startSuggestion('sug-hero-cmd-1', 'simulated')
+  const afterStart = selectDockState(store.getSnapshot(), 'sess-hero')
+  assert.equal(afterStart.fallbackRun?.run.id, 'run-hero-1')
+  assert.equal(afterStart.fallbackRun?.suggestion?.id, 'sug-hero-cmd-1')
+  assert.equal(afterStart.activeRun, undefined)
+  assert.equal(afterStart.unanchoredSuggestion, undefined)
 
-  // Ref-counted cleanup: removing one mount keeps inline flag active until last mount unmounts
-  unreg1()
-  assert.equal(store.getSnapshot().mountedSuggestionIds.has('sug-hero-cmd'), true)
-  assert.equal(selectDockState(store.getSnapshot(), 'sess-hero').unanchoredSuggestion, undefined)
+  // 3. Second /workflow run while run-hero-1 is still active: BOTH fallbackRun AND unanchoredSuggestion are selected
+  suggestions = [heroSuggestion2, { ...heroSuggestion1, status: 'started', runId: heroRun1.id, updatedAt: 3_000 }]
+  await store.refreshState()
+  const withSecond = selectDockState(store.getSnapshot(), 'sess-hero')
+  assert.equal(withSecond.fallbackRun?.run.id, 'run-hero-1')
+  assert.equal(withSecond.unanchoredSuggestion?.id, 'sug-hero-cmd-2')
 
-  // Last inline mount unmounts -> dock cleanly resumes fallback while still pending
-  unreg2()
-  assert.equal(store.getSnapshot().mountedSuggestionIds.has('sug-hero-cmd'), false)
-  assert.equal(selectDockState(store.getSnapshot(), 'sess-hero').unanchoredSuggestion?.id, 'sug-hero-cmd')
+  // 4. Transcript mounts inline cards (e.g. after turn/start): dock yields full cards with ref-counted dedupe
+  const unregSug1 = store.registerInlineSuggestion('sug-hero-cmd-1')
+  const unregRun1a = store.registerInlineRun('run-hero-1')
+  const unregRun1b = store.registerInlineRun('run-hero-1')
+  const unregSug2 = store.registerInlineSuggestion('sug-hero-cmd-2')
+  const handedOffActive = selectDockState(store.getSnapshot(), 'sess-hero')
+  assert.equal(handedOffActive.fallbackRun, undefined)
+  assert.equal(handedOffActive.activeRun?.id, 'run-hero-1')
+  assert.equal(handedOffActive.unanchoredSuggestion, undefined)
+
+  // Removing one run mount keeps inline flag active until last mount unmounts
+  unregRun1a()
+  assert.equal(store.getSnapshot().mountedRunIds.has('run-hero-1'), true)
+  unregRun1b()
+  unregSug1()
+  unregSug2()
+
+  // 5. Terminal state in blank Hero (still unmounted inline): dock retains fallbackRun for final result + Open in Canvas
+  const completedRun1: WorkflowRun = { ...heroRun1, status: 'completed', revision: 3, updatedAt: 5_000 }
+  runs = [summarizeRun(completedRun1)]
+  suggestions = [{ ...heroSuggestion1, status: 'started', runId: heroRun1.id, updatedAt: 3_000 }]
+  await store.refreshState()
+  const terminalBlank = selectDockState(store.getSnapshot(), 'sess-hero')
+  assert.equal(terminalBlank.fallbackRun?.run.id, 'run-hero-1')
+  assert.equal(terminalBlank.fallbackRun?.run.status, 'completed')
+  assert.equal(terminalBlank.activeRun, undefined)
+
+  // Once transcript mounts the completed run card, terminal dock yields completely
+  const unregDone = store.registerInlineRun('run-hero-1')
+  const terminalHandedOff = selectDockState(store.getSnapshot(), 'sess-hero')
+  assert.equal(terminalHandedOff.fallbackRun, undefined)
+  assert.equal(terminalHandedOff.activeRun, undefined)
+  assert.equal(terminalHandedOff.unanchoredSuggestion, undefined)
+  unregDone()
 
   store.dispose()
 })

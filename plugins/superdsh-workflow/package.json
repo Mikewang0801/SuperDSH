@@ -30,7 +30,7 @@
   },
   "scripts": {
     "build": "tsdown",
-    "test": "node --experimental-strip-types --test tests/workflow.test.ts tests/native-provider.test.ts tests/session-v3.test.ts tests/v3-client.test.ts"
+    "test": "node --experimental-strip-types --test tests/workflow.test.ts tests/native-provider.test.ts tests/session-v3.test.ts tests/v3-client.test.ts && vitest run tests/v3-dock-render.test.tsx"
   },
   "dependencies": {
     "@deepseek-ai/dsh-agent": "workspace:*",
@@ -61,7 +61,9 @@
     "@deepseek-ai/dsh-client-ui-session": "workspace:*",
     "@types/node": "^24.0.0",
     "@types/react": "~19.3.2",
+    "@types/react-dom": "~19.3.0",
     "react": "19.3.1",
+    "react-dom": "^19.3.1",
     "tsdown": "0.22.2",
     "typescript": "6.0.3",
     "vitest": "4.1.11"

@@ -16,7 +16,7 @@ import { isActiveRunStatus, isAttentionRunStatus, isRetryableRun, toClientError 
 import type { WorkflowClientError, WorkflowClientSnapshot, WorkflowClientStore } from './store.ts'
 
 export { selectCommandSuggestion, selectDockState, selectTurnTailItems } from './selectors.ts'
-export type { DockSelection, TurnTailSelection } from './selectors.ts'
+export type { DockFallbackRun, DockSelection, TurnTailSelection } from './selectors.ts'
 
 export interface WorkflowChatInjected {
   readonly sessionId: string
@@ -130,7 +130,7 @@ export function WorkflowChatCard({
     const lastReport = activeTurn?.report ?? (liveRun ? [...liveRun.turns].reverse().find(turn => turn.report)?.report : undefined)
 
     return (
-      <section className="sdshWfChatCard" data-state={status} data-superdsh-wf-card="run">
+      <section className="sdshWfChatCard" data-state={status} data-superdsh-wf-card="run" data-run-id={boundRunId}>
         <div className="sdshWfChatHead">
           <div className="sdshWfChatTitleGroup">
             <span className="sdshWfChatDot" data-state={status} aria-hidden="true" />
@@ -293,7 +293,12 @@ export function WorkflowChatCard({
   const effectiveMode: ExecutionMode = selectedMode === 'provider' && !nativeAvailable ? 'simulated' : selectedMode
 
   return (
-    <section className="sdshWfChatCard" data-state="suggestion" data-superdsh-wf-card="suggestion">
+    <section
+      className="sdshWfChatCard"
+      data-state="suggestion"
+      data-superdsh-wf-card="suggestion"
+      data-suggestion-id={suggestion.id}
+    >
       <div className="sdshWfChatHead">
         <div className="sdshWfChatTitleGroup">
           <span className="sdshWfChatIcon"><WorkflowMiniGlyph /></span>
@@ -393,9 +398,44 @@ function InlineSuggestionCard({
     () => store.registerInlineSuggestion(suggestion.id),
     [suggestion.id, store],
   )
+  useIsomorphicLayoutEffect(
+    () => (suggestion.runId ? store.registerInlineRun(suggestion.runId) : undefined),
+    [suggestion.runId, store],
+  )
   return (
     <WorkflowChatCard
       suggestion={suggestion}
+      store={store}
+      snapshot={snapshot}
+      t={t}
+      openChildSession={openChildSession}
+      focusRunInCanvas={focusRunInCanvas}
+    />
+  )
+}
+
+function InlineRunCard({
+  runSummary,
+  store,
+  snapshot,
+  t,
+  openChildSession,
+  focusRunInCanvas,
+}: {
+  readonly runSummary: RunSummary
+  readonly store: WorkflowClientStore
+  readonly snapshot: WorkflowClientSnapshot
+  readonly t: Translate
+  readonly openChildSession: (childSessionId: string, parentSessionId?: string) => boolean
+  readonly focusRunInCanvas: (runId: string) => void
+}) {
+  useIsomorphicLayoutEffect(
+    () => store.registerInlineRun(runSummary.id),
+    [runSummary.id, store],
+  )
+  return (
+    <WorkflowChatCard
+      runSummary={runSummary}
       store={store}
       snapshot={snapshot}
       t={t}
@@ -432,7 +472,7 @@ export function WorkflowTurnTailCard({
         />
       ))}
       {runs.map(runSummary => (
-        <WorkflowChatCard
+        <InlineRunCard
           key={runSummary.id}
           runSummary={runSummary}
           store={store}
@@ -490,9 +530,13 @@ export function WorkflowSessionDock({
 }: PropsRuntime<'conversation.input.dock'> & PropsLocale<'superdsh-workflow'> & WorkflowChatInjected) {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
   useEffect(() => store.watchSession(sessionId), [sessionId, store])
-  const { activeRun, unanchoredSuggestion } = selectDockState(snapshot, sessionId)
+  const { activeRun, fallbackRun, unanchoredSuggestion } = selectDockState(snapshot, sessionId)
   const [expanded, setExpanded] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
+
+  useEffect(() => {
+    setExpanded(false)
+  }, [activeRun?.id])
 
   const isRunning = activeRun?.status === 'running'
   useEffect(() => {
@@ -507,13 +551,13 @@ export function WorkflowSessionDock({
     return store.watchRun(activeRun.id)
   }, [activeRun?.id, store])
 
-  if (!activeRun && !unanchoredSuggestion) return null
+  if (!activeRun && !fallbackRun && !unanchoredSuggestion) return null
 
   return (
     <div className="sdshWfDockWrap" data-superdsh-wf-dock="">
       {activeRun && (
         <>
-          <div className="sdshWfDockBar" data-state={activeRun.status}>
+          <div className="sdshWfDockBar" data-state={activeRun.status} data-run-id={activeRun.id}>
             <span className="sdshWfChatDot" data-state={activeRun.status} aria-hidden="true" />
             <span className="sdshWfDockTitle">{activeRun.templateName}</span>
             <span className="sdshWfDockStep">
@@ -555,8 +599,21 @@ export function WorkflowSessionDock({
           )}
         </>
       )}
-      {!activeRun && unanchoredSuggestion && (
+      {fallbackRun && (
         <WorkflowChatCard
+          key={fallbackRun.suggestion?.id ?? fallbackRun.run.id}
+          suggestion={fallbackRun.suggestion}
+          runSummary={fallbackRun.run}
+          store={store}
+          snapshot={snapshot}
+          t={t}
+          openChildSession={openChildSession}
+          focusRunInCanvas={focusRunInCanvas}
+        />
+      )}
+      {unanchoredSuggestion && (
+        <WorkflowChatCard
+          key={unanchoredSuggestion.id}
           suggestion={unanchoredSuggestion}
           store={store}
           snapshot={snapshot}

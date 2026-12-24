@@ -514,8 +514,8 @@ const CSS = `
 /* Composer dock bar */
 .sdshWfDockWrap {
   display: grid;
-  gap: 6px;
-  margin-bottom: 6px;
+  gap: 8px;
+  margin-bottom: 8px;
   min-width: 0;
 }
 .sdshWfDockBar {
