@@ -44,6 +44,7 @@ interface HorizontalCardProps {
   readonly t: Translate
   readonly openChildSession: (childSessionId: string, parentSessionId?: string) => boolean
   readonly focusRunInCanvas: (runId: string) => void
+  readonly onSuggestionStarted?: (runId: string) => void
 }
 
 export function WorkflowChatCard({
@@ -54,6 +55,7 @@ export function WorkflowChatCard({
   t,
   openChildSession,
   focusRunInCanvas,
+  onSuggestionStarted,
 }: HorizontalCardProps) {
   const boundRunId = suggestion?.runId ?? runSummary?.id
   const liveRun: WorkflowRun | undefined = boundRunId ? snapshot.runsById[boundRunId] : undefined
@@ -367,7 +369,12 @@ export function WorkflowChatCard({
             type="button"
             data-variant="primary"
             disabled={busy || (effectiveMode === 'provider' && !nativeAvailable)}
-            onClick={() => { void runAction(() => store.startSuggestion(suggestion.id, effectiveMode)) }}
+            onClick={() => {
+              void runAction(async () => {
+                const started = await store.startSuggestion(suggestion.id, effectiveMode)
+                onSuggestionStarted?.(started.run.id)
+              })
+            }}
           >
             {t('startWorkflow')}
           </button>
@@ -542,6 +549,10 @@ export function WorkflowSessionDock({
     setExpanded(false)
   }, [activeRun?.id])
 
+  useEffect(() => {
+    setSelectedRunId(undefined)
+  }, [sessionId])
+
   const isRunning = activeRun?.status === 'running'
   useEffect(() => {
     if (!isRunning) return
@@ -612,7 +623,7 @@ export function WorkflowSessionDock({
         >
           {fallbackRuns.map(({ run }) => (
             <option key={run.id} value={run.id}>
-              {run.task.replace(/\s+/gu, ' ').slice(0, 80)} · {t(run.status)}
+              {(run.task.trim() || run.summaryTitle || run.templateName).replace(/\s+/gu, ' ').slice(0, 80)} · {t(run.status)}
             </option>
           ))}
         </select>
@@ -638,6 +649,7 @@ export function WorkflowSessionDock({
           t={t}
           openChildSession={openChildSession}
           focusRunInCanvas={focusRunInCanvas}
+          onSuggestionStarted={runId => setSelectedRunId(runId)}
         />
       )}
     </div>

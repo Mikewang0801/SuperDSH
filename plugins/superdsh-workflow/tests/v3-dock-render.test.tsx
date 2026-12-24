@@ -437,46 +437,92 @@ describe('WorkflowSessionDock real React rendering regression', () => {
     unregRun()
     store.dispose()
   })
-  it('keeps both Hero runs actionable after starting the second suggestion and hands off only the matching result', async () => {
+  it('keeps both Hero runs actionable after explicitly starting both suggestions, retains finished result while sibling is active, and hands off only the matching run', async () => {
     const sessionId = 'sess-hero'
-    const secondSuggestion = makeSuggestion({
-      id: 'sug-hero-2', title: BUILTIN_TEMPLATES[0]!.name, task: 'Second workflow', updatedAt: 3_000,
+    const firstSuggestion = makeSuggestion({
+      id: 'sug-hero-1',
+      commandId: 'cmd-hero-1',
+      title: BUILTIN_TEMPLATES[0]!.name,
+      task: 'First workflow',
+      status: 'pending',
+      updatedAt: 1_000,
     })
+    const secondSuggestion = makeSuggestion({
+      id: 'sug-hero-2',
+      commandId: 'cmd-hero-2',
+      title: BUILTIN_TEMPLATES[0]!.name,
+      task: 'Second workflow',
+      status: 'pending',
+      updatedAt: 3_000,
+    })
+    const acceptStepId = BUILTIN_TEMPLATES[0]!.steps.at(-2)!.id
     const first = makeRun({
-      status: 'waiting_input', stepId: BUILTIN_TEMPLATES[0]!.steps.at(-2)!.id,
-      summaryTitle: secondSuggestion.title,
+      id: 'run-hero-1',
+      status: 'waiting_input',
+      stepId: acceptStepId,
+      task: firstSuggestion.task,
+      suggestionId: firstSuggestion.id,
+      summaryTitle: firstSuggestion.title,
+      updatedAt: 2_000,
     })
     const second = makeRun({
-      ...first, id: 'run-hero-2', task: secondSuggestion.task, updatedAt: 4_000,
+      ...first,
+      id: 'run-hero-2',
+      task: secondSuggestion.task,
+      suggestionId: secondSuggestion.id,
+      updatedAt: 4_000,
     })
-    const runs = new Map([[first.id, first]])
+    const runs = new Map<string, WorkflowRun>()
     const decisions: string[] = []
-    let suggestions = [
-      makeSuggestion({ status: 'started', runId: first.id }),
-      secondSuggestion,
-    ]
-    const sessionStatus = () => ({ runs: [...runs.values()].map(summarizeRun), suggestions })
+    let suggestions: WorkflowSuggestion[] = [firstSuggestion]
+    const sessionStatus = () => ({
+      runs: [...runs.values()].map(summarizeRun),
+      suggestions: [...suggestions],
+    })
     const store = new WorkflowClientStore({
       client: createFakeClient({
         state: async () => makeState(sessionStatus()),
         sessionStatus: async () => sessionStatus(),
         run: async id => structuredClone(runs.get(id)!),
-        startSuggestion: async () => {
-          const started: WorkflowSuggestion = { ...secondSuggestion, status: 'started', runId: second.id }
+        startSuggestion: async (id) => {
+          if (id === firstSuggestion.id) {
+            const started: WorkflowSuggestion = { ...firstSuggestion, status: 'started', runId: first.id, updatedAt: 2_000 }
+            suggestions = [started]
+            runs.set(first.id, first)
+            return { run: structuredClone(first), suggestion: started }
+          }
+          expect(id).toBe(secondSuggestion.id)
+          const started: WorkflowSuggestion = { ...secondSuggestion, status: 'started', runId: second.id, updatedAt: 4_000 }
           suggestions = [suggestions[0]!, started]
           runs.set(second.id, second)
-          return { run: second, suggestion: started }
+          return { run: structuredClone(second), suggestion: started }
         },
         action: async (method, submitted) => {
           expect(method).toBe('input')
           expect(submitted.revision).toBe(runs.get(submitted.id)?.revision)
           decisions.push(submitted.id)
-          const finished = {
-            ...submitted, status: 'completed' as const, revision: submitted.revision + 1,
+          const finished: WorkflowRun = {
+            ...submitted,
+            status: 'completed',
+            revision: submitted.revision + 1,
             updatedAt: submitted.updatedAt + 1_000,
+            turns: [
+              ...submitted.turns,
+              {
+                stepId: acceptStepId,
+                executionMode: 'simulated',
+                startedAt: submitted.updatedAt,
+                finishedAt: submitted.updatedAt + 1_000,
+                report: {
+                  outcome: 'pass',
+                  summary: `Completed ${submitted.task}`,
+                  deliverables: [],
+                },
+              },
+            ],
           }
           runs.set(finished.id, finished)
-          return finished
+          return structuredClone(finished)
         },
       }),
       createEventSource: () => null,
@@ -486,6 +532,7 @@ describe('WorkflowSessionDock real React rendering regression', () => {
     const root = createRoot(container)
     const picker = () => container.querySelector<HTMLSelectElement>('[aria-label="' + zh.selectDockRun + '"]')
     const visibleRun = () => container.querySelector('[data-superdsh-wf-card="run"]')
+    const dockBar = () => container.querySelector('.sdshWfDockBar')
     const pickRun = (id: string) => act(async () => {
       picker()!.value = id
       picker()!.dispatchEvent(new Event('change', { bubbles: true }))
@@ -497,31 +544,65 @@ describe('WorkflowSessionDock real React rendering regression', () => {
     })
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     try {
+      // 1. Blank Hero starts with pending sug-hero-1; zero auto-execution until clicked
       await act(async () => { root.render(dockElement(store, sessionId)) })
+      expect(runs.size).toBe(0)
+      expect(visibleRun()).toBeNull()
+      expect(container.querySelector('[data-suggestion-id="sug-hero-1"]')).not.toBeNull()
+
+      // 2. Explicitly click Start on first suggestion -> first run enters waiting_input
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[data-suggestion-id="sug-hero-1"] button[data-variant="primary"]')!.click()
+      })
       expect(visibleRun()?.getAttribute('data-run-id')).toBe(first.id)
+      expect(visibleRun()?.getAttribute('data-state')).toBe('waiting_input')
       expect(picker()).toBeNull()
 
+      // 3. Second /workflow run arrives while first run is active -> both visible simultaneously
+      suggestions = [...suggestions, secondSuggestion]
+      await act(async () => { await store.refreshState() })
+      expect(visibleRun()?.getAttribute('data-run-id')).toBe(first.id)
+      expect(container.querySelector('[data-suggestion-id="sug-hero-2"]')).not.toBeNull()
+
+      // 4. Explicitly click Start on second suggestion -> both active runs selectable via picker
       await act(async () => {
         container.querySelector<HTMLButtonElement>('[data-suggestion-id="sug-hero-2"] button[data-variant="primary"]')!.click()
       })
       expect(Array.from(picker()!.options, option => option.value)).toEqual([second.id, first.id])
       expect(picker()!.options[0]?.textContent).toContain(second.task)
       expect(picker()!.options[1]?.textContent).toContain(first.task)
+      expect(visibleRun()?.getAttribute('data-run-id')).toBe(second.id)
       expect(container.querySelectorAll('[data-superdsh-wf-card="run"]')).toHaveLength(1)
 
+      // 5. Submit second run's decision while first run is STILL waiting_input:
+      //    second run's completed result + Open in Canvas remain visible, AND first run remains selectable
+      await submitDecision()
+      expect(visibleRun()?.getAttribute('data-run-id')).toBe(second.id)
+      expect(visibleRun()?.getAttribute('data-state')).toBe('completed')
+      expect(visibleRun()?.textContent).toContain('Completed Second workflow')
+      expect(visibleRun()?.textContent).toContain(zh.openInCanvas)
+      expect(Array.from(picker()!.options, option => option.value)).toEqual([second.id, first.id])
+
+      // 6. Inline handoff of active first run does NOT remove completed second run's dock entry
+      let unregFirst!: () => void
+      await act(async () => { unregFirst = store.registerInlineRun(first.id) })
+      expect(dockBar()?.getAttribute('data-run-id')).toBe(first.id)
+      expect(picker()).toBeNull()
+      expect(visibleRun()?.getAttribute('data-run-id')).toBe(second.id)
+      expect(visibleRun()?.getAttribute('data-state')).toBe('completed')
+
+      // Unmount inline first run -> both back in picker; select and submit first run's decision
+      await act(async () => { unregFirst() })
       await pickRun(first.id)
       expect(visibleRun()?.getAttribute('data-run-id')).toBe(first.id)
-      await submitDecision()
-      expect(visibleRun()?.getAttribute('data-state')).toBe('completed')
-      expect(picker()?.value).toBe(first.id)
-
-      await pickRun(second.id)
       expect(visibleRun()?.getAttribute('data-state')).toBe('waiting_input')
       await submitDecision()
-      expect(decisions).toEqual([first.id, second.id])
+      expect(decisions).toEqual([second.id, first.id])
       expect(visibleRun()?.getAttribute('data-state')).toBe('completed')
-      expect(Array.from(picker()!.options, option => option.value)).toContain(first.id)
+      expect(visibleRun()?.textContent).toContain('Completed First workflow')
+      expect(Array.from(picker()!.options, option => option.value)).toContain(second.id)
 
+      // 7. Inline handoff of terminal second run leaves only terminal first run in dock
       await act(async () => { store.registerInlineRun(second.id) })
       expect(picker()).toBeNull()
       expect(visibleRun()?.getAttribute('data-run-id')).toBe(first.id)
