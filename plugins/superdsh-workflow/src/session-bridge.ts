@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { createUserMessage } from '@deepseek-ai/dsh-llm/message'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import { SessionId as brandSessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-title'
@@ -17,12 +17,21 @@ interface SessionDataLike { flush(): Promise<void>; close(): Promise<void> }
 interface SessionDataServiceLike {
   create(id: SessionId, meta: { cwd?: string; agentPreset?: string }, options: { seed: readonly SessionEvent[] }): Promise<SessionDataLike>
 }
-interface WorkspaceLike { attachSession(sessionId: SessionId): Promise<void> }
+interface WorkspaceLike {
+  attachSession(sessionId: SessionId): Promise<void>
+  detachSession(sessionId: SessionId): Promise<void>
+}
 interface WorkspaceRegistryLike { resolveByPath(path: string): Promise<WorkspaceLike | undefined> }
-interface ReceiptAgent { readonly session: Session; whenIdle(): Promise<void> }
-interface SessionControllerLike { resolveAgent(id: SessionId): Promise<{ agent: ReceiptAgent } | { error: unknown }> }
+interface ReceiptAgent {
+  readonly session: Session
+  readonly status: 'idle' | 'running'
+  whenIdle(): Promise<void>
+}
+interface SessionControllerLike {
+  resolveAgent(id: SessionId): Promise<{ agent: ReceiptAgent } | { error: unknown }>
+  delete(request: { sessionId: SessionId }): Promise<{ readonly deletedSessionIds: readonly SessionId[] }>
+}
 interface AgentsLike {
-  get(id: SessionId): { readonly session: Session } | undefined
   turnBoundaryOf(session: Session): { readonly openTurnStartSeq: SessionSeq | null }
 }
 export interface SessionBridgeHost {
@@ -30,22 +39,23 @@ export interface SessionBridgeHost {
   getWorkspaceRegistry(): WorkspaceRegistryLike | undefined
   getSessionController(): SessionControllerLike | undefined
   getAgents(): AgentsLike | undefined
+  getSessions(): { flush(session: Session): Promise<boolean> } | undefined
   getAgentPreset?(): Promise<string | undefined>
   onError?(error: unknown): void
   now?(): number
 }
 
-const RECEIPT_TIMEOUT_MS = 60_000
 const RECEIPT_POLL_MS = 250
 
 export function createSessionBridge(host: SessionBridgeHost): WorkflowSessionBridge {
   const now = () => host.now?.() ?? Date.now()
   const warn = (error: unknown) => host.onError?.(error instanceof Error ? error : new Error('Workflow session bridge failed'))
 
-  async function ensureSummarySession(info: { cwd: string; title: string; task: string }): Promise<string | undefined> {
+  async function ensureSummarySession(info: { cwd: string; title: string; task: string }) {
     const sessionData = host.getSessionData()
     const registry = host.getWorkspaceRegistry()
-    if (!sessionData || !registry) return undefined
+    const controller = host.getSessionController()
+    if (!sessionData || !registry || !controller) return undefined
     const workspace = await registry.resolveByPath(info.cwd).catch(error => { warn(error); return undefined })
     if (!workspace) return undefined
     const sessionId = brandSessionId(`session-wf-${randomUUID()}`)
@@ -62,43 +72,56 @@ export function createSessionBridge(host: SessionBridgeHost): WorkflowSessionBri
     ]
     let preset: string | undefined
     try { preset = await host.getAgentPreset?.() } catch { preset = undefined }
-    let data: SessionDataLike | undefined
+    const discard = async () => {
+      try {
+        await workspace.detachSession(sessionId)
+      } finally {
+        await controller.delete({ sessionId })
+      }
+    }
+    let created = false
     try {
-      data = await sessionData.create(sessionId, { cwd: info.cwd, ...(preset === undefined ? {} : { agentPreset: preset }) }, { seed })
-      await data.flush()
+      const data = await sessionData.create(sessionId, { cwd: info.cwd, ...(preset === undefined ? {} : { agentPreset: preset }) }, { seed })
+      created = true
+      try {
+        await data.flush()
+      } finally {
+        await data.close()
+      }
+      // Resolve before publishing the workspace row so a failed Agent restore cannot leave a linked entry.
+      const resolved = await controller.resolveAgent(sessionId)
+      if ('error' in resolved) throw new Error('Workflow summary session resolve failed', { cause: resolved.error })
+      await workspace.attachSession(sessionId)
+      return { sessionId, discard }
     } catch (error) {
-      await data?.close().catch(() => undefined)
       warn(error)
+      if (created) await discard().catch(warn)
       return undefined
     }
-    await data.close().catch(error => warn(error))
-    try { await workspace.attachSession(sessionId) } catch (error) { warn(error) }
-    const controller = host.getSessionController()
-    if (controller) {
-      try {
-        const resolved = await controller.resolveAgent(sessionId)
-        if ('error' in resolved) warn(new Error('Workflow summary session resolve failed'))
-      } catch (error) { warn(error) }
-    }
-    return sessionId
   }
 
-  async function injectReceipt(run: WorkflowRun): Promise<boolean> {
-    if (run.sessionId === undefined) return false
+  async function injectReceipt(run: WorkflowRun, signal: AbortSignal): Promise<boolean> {
     const controller = host.getSessionController()
-    if (!controller) return false
-    const resolved = await controller.resolveAgent(brandSessionId(run.sessionId)).catch(error => { warn(error); return undefined })
-    if (resolved === undefined || 'error' in resolved) return false
-    const agent = resolved.agent
+    const sessions = host.getSessions()
     const agents = host.getAgents()
-    const deadline = now() + RECEIPT_TIMEOUT_MS
-    for (;;) {
-      await agent.whenIdle().catch(error => { warn(error); return undefined })
-      const boundary = agents?.turnBoundaryOf(agent.session)
-      if (boundary === undefined || boundary.openTurnStartSeq === null) break
-      if (now() >= deadline) return false
-      await delay(RECEIPT_POLL_MS)
+    if (run.sessionId === undefined || !controller || !agents || !sessions) return false
+    signal.throwIfAborted()
+    const resolved = await controller.resolveAgent(brandSessionId(run.sessionId))
+    signal.throwIfAborted()
+    if ('error' in resolved) return false
+    const { agent } = resolved
+    const { session } = agent
+    const events = await session.readEvents(session.inheritedEventCount)
+    signal.throwIfAborted()
+    if (events.some(event => event.type === 'user/message' && event.data.source?.kind === 'superdsh-workflow'
+      && event.data.source.runId === run.id)) return sessions.flush(session)
+    await agent.whenIdle()
+    signal.throwIfAborted()
+    // An open turn can outlive an idle Agent while cancellation is settling.
+    while (agent.status !== 'idle' || agents.turnBoundaryOf(session).openTurnStartSeq !== null) {
+      await delay(RECEIPT_POLL_MS, undefined, { signal, ref: false })
     }
+    signal.throwIfAborted()
     const step = run.template.steps.find(item => item.id === run.stepId)
     const report = run.turns.at(-1)?.report
     const text = [
@@ -113,7 +136,7 @@ export function createSessionBridge(host: SessionBridgeHost): WorkflowSessionBri
         content: [{ type: 'text', text }],
         source: { kind: 'superdsh-workflow', runId: run.id, status: run.status, form: 'notice', summary: `Workflow run ${run.status}` },
       }), { surfaceOp: 'append' })
-      return true
+      return await sessions.flush(session)
     } catch (error) { warn(error); return false }
   }
 

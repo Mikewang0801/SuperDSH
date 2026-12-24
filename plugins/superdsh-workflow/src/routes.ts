@@ -7,6 +7,7 @@ import { fields, text } from './yaml.ts'
 
 export const PREFIX = '/api/superdsh-workflow/'
 const MAX_BODY = 512 * 1024
+const MAX_EVENT_STREAMS = 16
 interface RouteHost {
   readonly port: number | undefined
   register(route: {
@@ -30,6 +31,14 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 }
 export function registerWorkflowRoutes(host: RouteHost, engine: WorkflowEngine, onError?: (error: unknown) => void): () => void {
   const dispose: (() => void)[] = []
+  const streams = new Set<() => void>()
+  let closed = false
+  const stopRoutes = () => {
+    if (closed) return
+    closed = true
+    for (const close of streams) close()
+    for (const stop of dispose) stop()
+  }
   const register = (name: string, method: 'GET' | 'POST', handle: (params: URLSearchParams, body: unknown) => unknown) => {
     dispose.push(host.register({ kind: 'exact', path: PREFIX + name, auth: 'required', handler: async (req, res, peer) => {
       const send = (status: number, body: unknown) => {
@@ -68,21 +77,33 @@ export function registerWorkflowRoutes(host: RouteHost, engine: WorkflowEngine, 
       }
       if (!workflowReadAllowed(req, host.port, peer)) { send(403, { code: 'forbidden' }); return }
       if (req.method !== 'GET') { res.setHeader('Allow', 'GET'); send(405, { code: 'method_not_allowed' }); return }
+      if (closed || res.destroyed) return
+      if (streams.size >= MAX_EVENT_STREAMS) { send(429, { code: 'event_stream_limit' }); return }
+
+      const signal = peer?.signal
       res.writeHead(200, {
         'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store',
         'connection': 'keep-alive', 'x-content-type-options': 'nosniff', 'x-accel-buffering': 'no',
       })
-      res.write('retry: 1000\n\n')
-      const unsubscribe = engine.subscribe(event => {
-        if (res.destroyed) return
-        res.write(`event: workflow\ndata: ${JSON.stringify(event)}\n\n`)
-      })
-      const heartbeat = setInterval(() => {
-        if (res.destroyed) { clearInterval(heartbeat); return }
-        res.write(': ping\n\n')
-      }, 25_000)
+      const write = (value: string) => {
+        if (res.destroyed || !res.write(value)) close()
+      }
+      const unsubscribe = engine.subscribe(event => write('event: workflow\ndata: ' + JSON.stringify(event) + '\n\n'))
+      const heartbeat = setInterval(() => write(': ping\n\n'), 25_000)
       heartbeat.unref()
-      res.on('close', () => { clearInterval(heartbeat); unsubscribe() })
+      function close() {
+        if (!streams.delete(close)) return
+        clearInterval(heartbeat)
+        unsubscribe()
+        res.removeListener('close', close)
+        signal?.removeEventListener('abort', close)
+        if (!res.destroyed) res.end()
+      }
+
+      streams.add(close)
+      res.once('close', close)
+      signal?.addEventListener('abort', close, { once: true })
+      write('retry: 1000\n\n')
     } }))
     register('session/status', 'GET', params => engine.getSessionStatus(
       text(params.get('sessionId'), 128, 'session id'),
@@ -104,6 +125,6 @@ export function registerWorkflowRoutes(host: RouteHost, engine: WorkflowEngine, 
     action('input', ['outcome', 'feedback'], (id, body) => engine.submitHumanInput(id, body))
     action('retry', [], (id, body) => engine.retryStep(id, body.revision))
     action('cancel', [], (id, body) => engine.cancelRun(id, body.revision))
-  } catch (error) { for (const stop of dispose) stop(); throw error }
-  return () => { for (const stop of dispose) stop() }
+  } catch (error) { stopRoutes(); throw error }
+  return stopRoutes
 }

@@ -118,6 +118,7 @@ export interface WorkflowSuggestion {
   cwd: string
   templateId: string
   templateName: string
+  templateVersion?: string
   title: string
   task: string
   executionMode: ExecutionMode
@@ -194,8 +195,13 @@ export interface ProviderStepResult {
 export type StepExecutor = (request: StepExecution) => Promise<string>
 export type RunnerProber = (binary: string) => Promise<boolean>
 export interface WorkflowSessionBridge {
-  ensureSummarySession(info: { cwd: string; title: string; task: string }): Promise<string | undefined>
-  injectReceipt(run: WorkflowRun): Promise<boolean>
+  /** Return a bound summary and its rollback operation, or leave the run unbound. */
+  ensureSummarySession(info: { cwd: string; title: string; task: string }): Promise<{
+    sessionId: string
+    discard(): Promise<void>
+  } | undefined>
+  /** Persist at most one notice per run and stop before appending if the signal has aborted. */
+  injectReceipt(run: WorkflowRun, signal: AbortSignal): Promise<boolean>
 }
 export function edgeKey(stepId: string, edge: StepTransition): string {
   return `${stepId}:${edge.outcome}:${edge.targetStepId}`

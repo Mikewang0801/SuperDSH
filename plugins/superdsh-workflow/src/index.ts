@@ -37,6 +37,7 @@ export function apply(ctx: Context): void {
       getSessionData: () => lookup('sessionData'),
       getWorkspaceRegistry: () => lookup('workspaceRegistry'),
       getSessionController: () => lookup('sessionController'),
+      getSessions: () => lookup('sessions'),
       getAgents: () => lookup('agents'),
       getAgentPreset: async () => {
         const presets = lookup<{ resolve(id?: string): Promise<{ id: string; broken?: string }> }>('agentPresets')
@@ -54,11 +55,11 @@ export function apply(ctx: Context): void {
       nativeBridge: createNativeSubagentBridge(nativeHost),
       session: createSessionBridge(sessionHost),
       validateChatSession: async sessionId => {
-        const controller = lookup<{ resolveAgent(id: SessionId): Promise<{ agent: unknown } | { error: unknown }> }>('sessionController')
+        const controller = sessionHost.getSessionController()
         if (!controller) return false
         try {
           const resolved = await controller.resolveAgent(SessionId(sessionId))
-          return 'agent' in resolved
+          return 'agent' in resolved && resolved.agent.session.header.origin !== 'subagent'
         } catch { return false }
       },
       getOrchestratorRoles: () => {

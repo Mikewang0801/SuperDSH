@@ -16,6 +16,7 @@ export default defineConfig([
       '@deepseek-ai/dsh-home-paths',
       '@deepseek-ai/dsh-host-webserver',
       '@deepseek-ai/dsh-llm',
+      '@deepseek-ai/dsh-llm/message',
       '@deepseek-ai/dsh-session',
       '@deepseek-ai/dsh-session-title',
       '@deepseek-ai/dsh-system-prompt',

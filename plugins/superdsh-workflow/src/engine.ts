@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import { realpath, stat } from 'node:fs/promises'
 import { isAbsolute, relative, sep } from 'node:path'
 import { buildStepPrompt, createSimulatedStepExecutor, parseStepReport, probeRunners, validateStepReportObject } from './adapters.ts'
@@ -15,6 +16,9 @@ export class WorkflowError extends Error {
   constructor(code: string, status = 400) { super(code); this.code = code; this.status = status }
 }
 const active = (run: WorkflowRun) => ['running', 'waiting_pick', 'waiting_review', 'waiting_input'].includes(run.status)
+const receiptDue = (run: WorkflowRun) => ['completed', 'failed', 'cancelled'].includes(run.status)
+  && run.sessionId !== undefined && run.receiptInjectedAt === undefined
+const templateVersion = (template: WorkflowTemplate) => createHash('sha256').update(JSON.stringify(template)).digest('hex')
 const current = (run: WorkflowRun) => run.template.steps.find(step => step.id === run.stepId)!
 const last = (run: WorkflowRun) => run.turns.at(-1)!
 const retryableErrors = ['invalid_report', 'executor_failed', 'step_timeout', 'provider_step_failed', 'step_aborted', 'step_max_tokens', 'step_refusal', 'output_too_large']
@@ -29,6 +33,7 @@ interface EngineOptions {
   session?: WorkflowSessionBridge
   validateChatSession?: (sessionId: string) => Promise<boolean>
   receiptRetryDelayMs?: number
+  receiptTimeoutMs?: number
   now?: () => number
   idGenerator?: () => string
   onError?: (error: unknown) => void
@@ -89,10 +94,12 @@ export class WorkflowEngine {
   private readonly workspaceLocks = new Map<string, string>()
   private readonly taintedWorkspaces = new Set<string>()
   private readonly teardowns = new Set<Promise<void>>()
-  private readonly receiptTimers = new Set<ReturnType<typeof setTimeout>>()
+  private readonly receiptJobs = new Map<string, AbortController>()
+  private readonly receipts = new Set<Promise<void>>()
   private readonly templates = new Map(BUILTIN_TEMPLATES.map(template => [template.id, validateWorkflowTemplate(template)]))
   private readonly runs = new Map<string, WorkflowRun>()
   private readonly suggestions = new Map<string, WorkflowSuggestion>()
+  private readonly runsBySuggestion = new Map<string, string>()
   private readonly listeners = new Set<(event: WorkflowEvent) => void>()
   private settings: WorkflowSettings = {}
   constructor(options: EngineOptions) {
@@ -129,14 +136,24 @@ export class WorkflowEngine {
           last(run).error = 'interrupted'
           await this.commit(run)
         } else this.runs.set(run.id, run)
+        if (run.suggestionId !== undefined && !this.runsBySuggestion.has(run.suggestionId)) {
+          this.runsBySuggestion.set(run.suggestionId, run.id)
+        }
       }
       const storedSuggestions = await this.store.readSuggestions()
       if (Array.isArray(storedSuggestions)) for (const value of storedSuggestions) {
         const suggestion = this.storedSuggestion(value)
         if (!suggestion) { this.options.onError?.(new Error('Skipped invalid stored workflow suggestion')); continue }
-        this.suggestions.set(suggestion.id, suggestion)
+        const runId = this.runsBySuggestion.get(suggestion.id)
+        const run = runId === undefined ? undefined : this.runs.get(runId)
+        if (run && run.sessionId === suggestion.sessionId && suggestion.status === 'pending') {
+          this.markSuggestionStarted(suggestion, run)
+        } else {
+          this.suggestions.set(suggestion.id, suggestion)
+        }
       }
       this.ready = true
+      for (const run of this.runs.values()) this.scheduleReceipt(run)
     })
   }
   private storedSuggestion(value: unknown): WorkflowSuggestion | undefined {
@@ -146,7 +163,8 @@ export class WorkflowEngine {
       if (typeof row.id !== 'string' || !RUN_ID.test(row.id)
         || typeof row.sessionId !== 'string' || row.sessionId.length === 0 || row.sessionId.length > 128
         || typeof row.cwd !== 'string' || !isAbsolute(row.cwd)
-        || typeof row.templateId !== 'string' || !this.templates.has(row.templateId)
+        || typeof row.templateId !== 'string'
+        || (row.templateVersion !== undefined && (typeof row.templateVersion !== 'string' || !/^[a-f0-9]{64}$/u.test(row.templateVersion)))
         || typeof row.task !== 'string' || row.task.length === 0 || row.task.length > 6000
         || (row.title !== undefined && (typeof row.title !== 'string' || row.title.length > 200))
         || !Number.isFinite(row.createdAt) || !Number.isFinite(row.updatedAt)
@@ -175,31 +193,71 @@ export class WorkflowEngine {
     run.updatedAt = this.now()
     await this.store.writeRun(run)
     this.runs.set(run.id, run)
+    // The run record is the durable commit for explicit approval.
+    if (run.suggestionId !== undefined && !this.runsBySuggestion.has(run.suggestionId)) {
+      this.runsBySuggestion.set(run.suggestionId, run.id)
+      const suggestion = this.suggestions.get(run.suggestionId)
+      if (suggestion?.status === 'pending') {
+        this.markSuggestionStarted(suggestion, run)
+        this.emit({ kind: 'suggestion', suggestionId: suggestion.id, sessionId: suggestion.sessionId })
+      }
+    }
     this.emit({ kind: 'run', runId: run.id, sessionId: run.sessionId })
-    if (['completed', 'failed', 'cancelled'].includes(run.status) && run.sessionId !== undefined && run.receiptInjectedAt === undefined) {
-      void this.serial(() => this.deliverReceipt(run.id)).catch(error => this.options.onError?.(error))
+    if (receiptDue(run)) this.scheduleReceipt(run)
+    else if (active(run)) {
+      this.receiptJobs.get(run.id)?.abort()
+      this.receiptJobs.delete(run.id)
     }
   }
-  private async deliverReceipt(runId: string, attempt = 0): Promise<void> {
-    if (this.disposed) return
-    const run = this.runs.get(runId)
-    if (!run || !['completed', 'failed', 'cancelled'].includes(run.status)
-      || run.sessionId === undefined || run.receiptInjectedAt !== undefined) return
+  private scheduleReceipt(run: WorkflowRun): void {
     const bridge = this.options.session
-    const injected = bridge ? await bridge.injectReceipt(structuredClone(run)).catch(() => false) : true
-    if (!injected) {
-      if (attempt < 2) {
-        const timer = setTimeout(() => {
-          this.receiptTimers.delete(timer)
-          void this.serial(() => this.deliverReceipt(runId, attempt + 1)).catch(error => this.options.onError?.(error))
-        }, this.options.receiptRetryDelayMs ?? 15_000)
+    if (!bridge || this.disposed || !receiptDue(run) || this.receiptJobs.has(run.id)) return
+    const controller = new AbortController()
+    this.receiptJobs.set(run.id, controller)
+    const job = this.deliverReceipt(run.id, bridge, controller.signal).catch(error => {
+      if (!controller.signal.aborted) this.options.onError?.(error)
+    })
+    this.receipts.add(job)
+    void job.finally(() => {
+      this.receipts.delete(job)
+      if (this.receiptJobs.get(run.id) === controller) this.receiptJobs.delete(run.id)
+    })
+  }
+  private async deliverReceipt(runId: string, bridge: WorkflowSessionBridge, signal: AbortSignal): Promise<void> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) await delay(this.options.receiptRetryDelayMs ?? 15_000, undefined, { signal, ref: false })
+      const run = this.runs.get(runId)
+      if (signal.aborted || !run || !receiptDue(run)) return
+
+      try {
+        const deadline = new AbortController()
+        const attemptSignal = AbortSignal.any([signal, deadline.signal])
+        const timer = setTimeout(() => deadline.abort(), this.options.receiptTimeoutMs ?? 60_000)
         timer.unref()
-        this.receiptTimers.add(timer)
+        let abort: (() => void) | undefined
+        let injected: boolean
+        try {
+          const cancelled = new Promise<false>(resolve => {
+            abort = () => resolve(false)
+            attemptSignal.addEventListener('abort', abort, { once: true })
+          })
+          injected = await Promise.race([bridge.injectReceipt(structuredClone(run), attemptSignal), cancelled])
+        } finally {
+          clearTimeout(timer)
+          if (abort) attemptSignal.removeEventListener('abort', abort)
+        }
+        if (!injected) continue
+
+        await this.serial(async () => {
+          const current = this.runs.get(runId)
+          if (signal.aborted || !current || !receiptDue(current)) return
+          await this.commit({ ...current, receiptInjectedAt: this.now() })
+        })
+        return
+      } catch (error) {
+        if (!signal.aborted) this.options.onError?.(error)
       }
-      return
     }
-    run.receiptInjectedAt = this.now()
-    await this.commit(run)
   }
   private lookup(id: unknown): WorkflowRun {
     if (typeof id !== 'string' || !RUN_ID.test(id)) throw new WorkflowError('invalid_run_id')
@@ -223,8 +281,8 @@ export class WorkflowEngine {
       needsAttention: run.status === 'waiting_pick' || run.status === 'waiting_review' || run.status === 'waiting_input' || run.status === 'failed',
     }
   }
-  private persistedSuggestions(): WorkflowSuggestion[] {
-    return [...this.suggestions.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 200)
+  private persistedSuggestions(suggestions = this.suggestions.values()): WorkflowSuggestion[] {
+    return [...suggestions].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 200)
   }
   async getState(): Promise<WorkflowStatePayload> {
     this.ensureReady()
@@ -417,7 +475,7 @@ export class WorkflowEngine {
       return this.startRunRow(row)
     })
   }
-  private async startRunRow(row: Record<string, unknown>): Promise<WorkflowRun> {
+  private async startRunRow(row: Record<string, unknown>, suggestionId?: string): Promise<WorkflowRun> {
     const template = this.templates.get(text(row.templateId, 64, 'template id'))
     if (!template) throw new WorkflowError('template_not_found', 404)
     if ([...this.runs.values()].filter(active).length >= 8) throw new WorkflowError('active_run_limit', 409)
@@ -451,17 +509,21 @@ export class WorkflowEngine {
       status: 'waiting_pick', stepId: template.entryStepId, revision: 0, createdAt: this.now(), updatedAt: this.now(), turns: [], retries: {},
       origin, summaryTitle,
     }
-    if (typeof row.suggestionId === 'string' && RUN_ID.test(row.suggestionId)) run.suggestionId = row.suggestionId
-    if (origin === 'workspace_panel' && sessionId === undefined && this.options.session) {
-      const title = summaryTitle ?? `工作流 · ${run.task.slice(0, 24).trim()}`
-      run.summaryTitle = title
-      sessionId = await this.options.session.ensureSummarySession({ cwd, title, task: run.task })
-        .catch(error => { this.options.onError?.(error); return undefined })
-    }
-    run.sessionId = sessionId
+    run.suggestionId = suggestionId
     if (row.taskSelection !== undefined) run.taskSelection = await this.resolvedPick(selection(row.taskSelection), mode)
     await this.enter(run)
-    return this.saveAndLaunch(run)
+    const summary = origin === 'workspace_panel' && sessionId === undefined && summaryTitle !== undefined
+      ? await this.options.session?.ensureSummarySession({ cwd, title: summaryTitle, task: run.task })
+        .catch(error => { this.options.onError?.(error); return undefined })
+      : undefined
+    run.sessionId = summary?.sessionId ?? sessionId
+    try {
+      await this.commit(run)
+    } catch (error) {
+      await summary?.discard().catch(cleanupError => this.options.onError?.(cleanupError))
+      throw error
+    }
+    return this.launchCommitted(run)
   }
   suggestWorkflow(input: unknown): Promise<WorkflowSuggestion> {
     return this.serial(async () => {
@@ -480,13 +542,11 @@ export class WorkflowEngine {
       if (source !== 'agent_tool' && source !== 'slash_command' && source !== 'action_card') throw new WorkflowError('invalid_suggestion_source')
       if (row.turn !== undefined && (!Number.isSafeInteger(row.turn) || (row.turn as number) < 0)) throw new WorkflowError('invalid_turn')
       const now = this.now()
-      for (const item of this.suggestions.values()) {
-        if (item.sessionId === sessionId && item.status === 'pending') { item.status = 'superseded'; item.updatedAt = now }
-      }
       const id = `sug-${this.options.idGenerator?.() ?? randomUUID()}`
       if (!RUN_ID.test(id) || this.suggestions.has(id)) throw new WorkflowError('suggestion_id_conflict', 409)
       const suggestion: WorkflowSuggestion = {
         id, sessionId, cwd, templateId: template.id, templateName: template.name,
+        templateVersion: templateVersion(template),
         title: row.title === undefined ? template.name : text(row.title, 120, 'title'),
         task: text(row.task, 6000, 'task'), executionMode: mode, status: 'pending', source: source as WorkflowSuggestionSource,
         createdAt: now, updatedAt: now,
@@ -495,18 +555,29 @@ export class WorkflowEngine {
       }
       if (row.turn !== undefined) suggestion.turn = Number(row.turn)
       if (row.commandId !== undefined) suggestion.commandId = text(row.commandId, 128, 'command id')
-      this.suggestions.set(id, suggestion)
-      await this.store.writeSuggestions(this.persistedSuggestions())
+      const next = new Map(this.suggestions)
+      for (const item of next.values()) {
+        if (item.sessionId === sessionId && item.status === 'pending') {
+          next.set(item.id, { ...item, status: 'superseded', updatedAt: now })
+        }
+      }
+      next.set(id, suggestion)
+      await this.store.writeSuggestions(this.persistedSuggestions(next.values()))
+      for (const [key, value] of next) this.suggestions.set(key, value)
       this.emit({ kind: 'suggestion', suggestionId: id, sessionId })
       return structuredClone(suggestion)
     })
   }
   private async transitionSuggestion(suggestion: WorkflowSuggestion, status: WorkflowSuggestion['status']): Promise<WorkflowSuggestion> {
-    suggestion.status = status
-    suggestion.updatedAt = this.now()
-    await this.store.writeSuggestions(this.persistedSuggestions())
-    this.emit({ kind: 'suggestion', suggestionId: suggestion.id, sessionId: suggestion.sessionId })
-    return structuredClone(suggestion)
+    const updated = { ...suggestion, status, updatedAt: this.now() }
+    const next = new Map(this.suggestions).set(updated.id, updated)
+    await this.store.writeSuggestions(this.persistedSuggestions(next.values()))
+    this.suggestions.set(updated.id, updated)
+    this.emit({ kind: 'suggestion', suggestionId: updated.id, sessionId: updated.sessionId })
+    return structuredClone(updated)
+  }
+  private markSuggestionStarted(suggestion: WorkflowSuggestion, run: WorkflowRun): void {
+    this.suggestions.set(suggestion.id, { ...suggestion, status: 'started', runId: run.id, updatedAt: run.createdAt })
   }
   startSuggestion(input: unknown): Promise<{ suggestion: WorkflowSuggestion; run: WorkflowRun }> {
     return this.serial(async () => {
@@ -515,20 +586,19 @@ export class WorkflowEngine {
       const id = text(row.id, 80, 'suggestion id')
       const suggestion = this.suggestions.get(id)
       if (!suggestion) throw new WorkflowError('suggestion_not_found', 404)
-      if (suggestion.status !== 'pending') throw new WorkflowError('suggestion_not_pending', 409)
+      if (suggestion.status !== 'pending' || this.runsBySuggestion.has(id)) throw new WorkflowError('suggestion_not_pending', 409)
+      const template = this.templates.get(suggestion.templateId)
+      if (!template || suggestion.templateVersion !== templateVersion(template)) {
+        throw new WorkflowError('suggestion_template_changed', 409)
+      }
       const mode = row.executionMode === undefined ? suggestion.executionMode : row.executionMode
       if (mode !== 'simulated' && mode !== 'provider') throw new WorkflowError('invalid_execution_mode')
       const run = await this.startRunRow({
         templateId: suggestion.templateId, cwd: suggestion.cwd, task: suggestion.task,
         executionMode: mode, sessionId: suggestion.sessionId, origin: 'chat',
-        summaryTitle: suggestion.title, suggestionId: suggestion.id,
-      })
-      suggestion.status = 'started'
-      suggestion.runId = run.id
-      suggestion.updatedAt = this.now()
-      await this.store.writeSuggestions(this.persistedSuggestions())
-      this.emit({ kind: 'suggestion', suggestionId: id, sessionId: suggestion.sessionId })
-      return { suggestion: structuredClone(suggestion), run }
+        summaryTitle: suggestion.title,
+      }, id)
+      return { suggestion: structuredClone(this.suggestions.get(id)!), run }
     })
   }
   dismissSuggestion(input: unknown): Promise<WorkflowSuggestion> {
@@ -552,6 +622,9 @@ export class WorkflowEngine {
   }
   private async saveAndLaunch(run: WorkflowRun): Promise<WorkflowRun> {
     await this.commit(run)
+    return this.launchCommitted(run)
+  }
+  private launchCommitted(run: WorkflowRun): WorkflowRun {
     if (run.status === 'running' && !this.tasks.has(run.id) && !this.disposed) this.launch(run)
     return structuredClone(run)
   }
@@ -745,11 +818,11 @@ export class WorkflowEngine {
   }
   async dispose(): Promise<void> {
     this.disposed = true
-    for (const timer of this.receiptTimers) clearTimeout(timer)
-    this.receiptTimers.clear()
+    for (const controller of this.receiptJobs.values()) controller.abort()
+    this.receiptJobs.clear()
     for (const task of this.tasks.values()) task.controller.abort()
     this.tasks.clear()
-    await Promise.allSettled([...this.teardowns])
+    await Promise.allSettled([...this.teardowns, ...this.receipts])
     await this.queue
   }
 }
