@@ -12,7 +12,7 @@
 | 4. 扩展对话模式 | `plugins/superdsh-presets` | 在上游 缺省 / 网安 / 逆向 / 写作 基础外，扩展 **研究**、**审查**、**闲聊** 模式与专属提示词预设 |
 | 5. Kettu 风格用量看板 | `plugins/superdsh-usage` | 基于真实本地会话日志与 `sessionQuery` 聚合的跨会话 Token / 请求 / 费用 / 缓存命中可视化仪表盘，支持导出 JSON 与 CSV |
 | 6. 浏览器原生语音输入与朗读 | `plugins/superdsh-voice` | 输入框 `Alt+V` 原生语音识别与助手回复文本清洗 / 分句 / 倍速 / 暂停朗读，零云端密钥即可运行 |
-| 7. 工作流工作台 v2 | `plugins/superdsh-workflow` | 配置步骤与返工路径，另存为自定义模板，通过原生 Spawn 执行并查看结构化回报、输出尾部和子会话 |
+| 7. 工作流工作台 v3 | `plugins/superdsh-workflow` | 左侧工作区自动挂接汇总会话与 4 项原生侧边栏状态插槽，对话内 `/workflow` 与横向建议/实时任务原地审批卡片，极简「运行 / 模板」分离竖向去噪画布，原生 Spawn 子会话跳转与完成回执 |
 | 8. 双模型编排器 | `plugins/superdsh-orchestrator` | 在根会话中将规划、审阅和执行路由给各自的模型，支持执行前人工确认、按会话覆盖模型及子代理默认路由联动 |
 
 Web 组合通过 `session-query-sqlite` 提供侧边栏跨会话正文检索。模型设置页提供 OpenAI、Anthropic、Gemini、Ollama 等自定义 API 模板和服务商筛选。
@@ -43,6 +43,9 @@ pnpm --filter superdsh-usage exec vitest run --maxWorkers=1
 
 # 语音输入与朗读文本清洗单元测试
 pnpm --filter superdsh-voice exec vitest run --maxWorkers=1
+
+# 工作流工作台 v3 宿主、客户端与停靠渲染单元测试
+pnpm --filter superdsh-workflow run test
 
 # 多模型自定义模板前端测试
 pnpm --filter @deepseek-ai/dsh-client-ui-settings-models exec vitest run tests/provider-presets.client.spec.tsx --maxWorkers=1
