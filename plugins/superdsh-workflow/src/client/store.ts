@@ -9,7 +9,7 @@ import type {
   WorkflowTemplate,
 } from '../types.ts'
 import { api, WORKFLOW_EVENTS_URL } from './api.ts'
-import type { StartRunInput, StartSuggestionResponse, WorkflowApiClient } from './api.ts'
+import type { SessionStatusResponse, StartRunInput, StartSuggestionResponse, WorkflowApiClient } from './api.ts'
 
 const RECONNECT_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000] as const
 const FALLBACK_POLL_MS = 2_500
@@ -69,6 +69,7 @@ export interface WorkflowClientStoreOptions {
   readonly client?: WorkflowApiClient
   readonly createEventSource?: (url: string) => EventSourceLike | null
   readonly pollIntervalMs?: number
+  readonly reconnectDelaysMs?: readonly number[]
 }
 
 const INITIAL_SNAPSHOT: WorkflowClientSnapshot = {
@@ -134,36 +135,98 @@ export function toClientError(cause: unknown): WorkflowClientError {
   }
 }
 
-function indexState(state: WorkflowStatePayload | null): Pick<
+interface SessionOverlayEntry {
+  readonly data: SessionStatusResponse
+  readonly seq: number
+}
+
+function shouldReplace(
+  existing: { readonly updatedAt: number },
+  incoming: { readonly updatedAt: number },
+  incomingNewerSource: boolean,
+): boolean {
+  if (incoming.updatedAt > existing.updatedAt) return true
+  if (incoming.updatedAt < existing.updatedAt) return false
+  return incomingNewerSource
+}
+
+function indexState(
+  state: WorkflowStatePayload | null,
+  stateSeq: number,
+  sessionOverlays: ReadonlyMap<string, SessionOverlayEntry>,
+): Pick<
   WorkflowClientSnapshot,
   'runsBySession' | 'suggestionsBySession' | 'activeCount' | 'attentionCount'
 > {
-  if (!state) {
-    return { runsBySession: {}, suggestionsBySession: {}, activeCount: 0, attentionCount: 0 }
-  }
-  const runsMap: Record<string, RunSummary[]> = {}
-  let activeCount = 0
-  let attentionCount = 0
-  for (const run of state.runs) {
-    if (ACTIVE_STATUSES.has(run.status)) activeCount += 1
-    if (ATTENTION_STATUSES.has(run.status)) attentionCount += 1
-    if (run.sessionId) {
-      const list = runsMap[run.sessionId] ?? (runsMap[run.sessionId] = [])
-      list.push(run)
+  const allRunsById = new Map<string, { readonly run: RunSummary; readonly seq: number }>()
+  const runsBySessionMap = new Map<string, Map<string, { readonly run: RunSummary; readonly seq: number }>>()
+  const suggestionsBySessionMap = new Map<string, Map<string, { readonly suggestion: WorkflowSuggestion; readonly seq: number }>>()
+
+  const addRun = (run: RunSummary, seq: number, sessionId?: string) => {
+    const prevGlobal = allRunsById.get(run.id)
+    if (!prevGlobal || shouldReplace(prevGlobal.run, run, seq >= prevGlobal.seq)) {
+      allRunsById.set(run.id, { run, seq })
+    }
+    const targetSession = sessionId ?? run.sessionId
+    if (!targetSession) return
+    let bucket = runsBySessionMap.get(targetSession)
+    if (!bucket) {
+      bucket = new Map()
+      runsBySessionMap.set(targetSession, bucket)
+    }
+    const existing = bucket.get(run.id)
+    if (!existing || shouldReplace(existing.run, run, seq >= existing.seq)) {
+      bucket.set(run.id, { run, seq })
     }
   }
-  for (const list of Object.values(runsMap)) list.sort((a, b) => b.updatedAt - a.updatedAt)
 
-  const suggestionsMap: Record<string, WorkflowSuggestion[]> = {}
-  for (const suggestion of state.suggestions) {
-    const list = suggestionsMap[suggestion.sessionId] ?? (suggestionsMap[suggestion.sessionId] = [])
-    list.push(suggestion)
+  const addSuggestion = (suggestion: WorkflowSuggestion, seq: number, sessionId?: string) => {
+    const targetSession = sessionId ?? suggestion.sessionId
+    let bucket = suggestionsBySessionMap.get(targetSession)
+    if (!bucket) {
+      bucket = new Map()
+      suggestionsBySessionMap.set(targetSession, bucket)
+    }
+    const existing = bucket.get(suggestion.id)
+    if (!existing || shouldReplace(existing.suggestion, suggestion, seq >= existing.seq)) {
+      bucket.set(suggestion.id, { suggestion, seq })
+    }
   }
-  for (const list of Object.values(suggestionsMap)) list.sort((a, b) => b.updatedAt - a.updatedAt)
+
+  if (state) {
+    for (const run of state.runs) addRun(run, stateSeq)
+    for (const suggestion of state.suggestions) addSuggestion(suggestion, stateSeq)
+  }
+
+  for (const [sessionId, entry] of sessionOverlays) {
+    for (const run of entry.data.runs) addRun(run, entry.seq, sessionId)
+    for (const suggestion of entry.data.suggestions) addSuggestion(suggestion, entry.seq, sessionId)
+  }
+
+  let activeCount = 0
+  let attentionCount = 0
+  for (const { run } of allRunsById.values()) {
+    if (ACTIVE_STATUSES.has(run.status)) activeCount += 1
+    if (ATTENTION_STATUSES.has(run.status)) attentionCount += 1
+  }
+
+  const runsBySession: Record<string, readonly RunSummary[]> = {}
+  for (const [sessionId, bucket] of runsBySessionMap) {
+    runsBySession[sessionId] = [...bucket.values()]
+      .map(entry => entry.run)
+      .sort((a, b) => (b.updatedAt - a.updatedAt) || (b.createdAt - a.createdAt))
+  }
+
+  const suggestionsBySession: Record<string, readonly WorkflowSuggestion[]> = {}
+  for (const [sessionId, bucket] of suggestionsBySessionMap) {
+    suggestionsBySession[sessionId] = [...bucket.values()]
+      .map(entry => entry.suggestion)
+      .sort((a, b) => (b.updatedAt - a.updatedAt) || (b.createdAt - a.createdAt))
+  }
 
   return {
-    runsBySession: runsMap,
-    suggestionsBySession: suggestionsMap,
+    runsBySession,
+    suggestionsBySession,
     activeCount,
     attentionCount,
   }
@@ -206,23 +269,33 @@ export class WorkflowClientStore {
   private readonly client: WorkflowApiClient
   private readonly createEventSource: (url: string) => EventSourceLike | null
   private readonly pollIntervalMs: number
+  private readonly reconnectDelaysMs: readonly number[]
   private snapshot: WorkflowClientSnapshot = INITIAL_SNAPSHOT
   private readonly listeners = new Set<() => void>()
   private readonly runWatchers = new Map<string, number>()
   private readonly runControllers = new Map<string, AbortController>()
   private readonly runGenerations = new Map<string, number>()
+  private readonly sessionWatchers = new Map<string, number>()
+  private readonly sessionControllers = new Map<string, AbortController>()
+  private readonly sessionGenerations = new Map<string, number>()
+  private readonly sessionOverlays = new Map<string, SessionOverlayEntry>()
   private stateController: AbortController | null = null
   private stateGeneration = 0
+  private mergeSeq = 0
+  private stateSeq = 0
   private eventSource: EventSourceLike | null = null
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private pollTimer: ReturnType<typeof setInterval> | null = null
   private reconnectAttempt = 0
+  private needsStreamResync = false
+  private hasOpenedStream = false
   private disposed = false
 
   constructor(options: WorkflowClientStoreOptions = {}) {
     this.client = options.client ?? api
     this.createEventSource = options.createEventSource ?? defaultEventSource
     this.pollIntervalMs = options.pollIntervalMs ?? FALLBACK_POLL_MS
+    this.reconnectDelaysMs = options.reconnectDelaysMs ?? RECONNECT_DELAYS_MS
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -244,10 +317,12 @@ export class WorkflowClientStore {
 
   readonly getSnapshot = (): WorkflowClientSnapshot => this.snapshot
 
-  private emit(patch: Partial<WorkflowClientSnapshot>): void {
+  private emit(patch: Partial<WorkflowClientSnapshot>, reindex = false): void {
     if (this.disposed) return
     const nextState = 'state' in patch ? (patch.state ?? null) : this.snapshot.state
-    const derived = 'state' in patch ? indexState(nextState) : undefined
+    const shouldReindex = reindex || 'state' in patch
+    if ('state' in patch && patch.state !== undefined) this.stateSeq = ++this.mergeSeq
+    const derived = shouldReindex ? indexState(nextState, this.stateSeq, this.sessionOverlays) : undefined
     this.snapshot = {
       ...this.snapshot,
       ...patch,
@@ -260,10 +335,26 @@ export class WorkflowClientStore {
   private hasRunningWork(): boolean {
     if (this.snapshot.startingDraft !== null) return true
     if (this.snapshot.state?.runs.some(item => item.status === 'running')) return true
+    for (const overlay of this.sessionOverlays.values()) {
+      if (overlay.data.runs.some(item => item.status === 'running')) return true
+    }
     for (const runId of this.runWatchers.keys()) {
       if (this.snapshot.runsById[runId]?.status === 'running') return true
     }
     return false
+  }
+
+  private resyncAll(): void {
+    if (this.disposed) return
+    void this.refreshState()
+    for (const sessionId of this.sessionWatchers.keys()) {
+      void this.fetchSessionStatus(sessionId)
+    }
+    const runsToFetch = new Set<string>(this.runWatchers.keys())
+    if (this.snapshot.focusedRunId) runsToFetch.add(this.snapshot.focusedRunId)
+    for (const runId of runsToFetch) {
+      void this.fetchRun(runId)
+    }
   }
 
   private syncFallbackPoll(): void {
@@ -278,6 +369,11 @@ export class WorkflowClientStore {
         return
       }
       void this.refreshState()
+      for (const sessionId of this.sessionWatchers.keys()) {
+        if (this.snapshot.runsBySession[sessionId]?.some(item => item.status === 'running')) {
+          void this.fetchSessionStatus(sessionId)
+        }
+      }
       const watched = new Set<string>(this.runWatchers.keys())
       if (this.snapshot.focusedRunId) watched.add(this.snapshot.focusedRunId)
       for (const runId of watched) {
@@ -301,12 +397,25 @@ export class WorkflowClientStore {
     this.reconnectAttempt = 0
     const parsed = parseWorkflowEvent(raw)
     if (!parsed) return
-    if (parsed.kind === 'state' || parsed.kind === 'suggestion') {
+    if (parsed.kind === 'state') {
       void this.refreshState()
+      for (const sessionId of this.sessionWatchers.keys()) {
+        void this.fetchSessionStatus(sessionId)
+      }
+      return
+    }
+    if (parsed.kind === 'suggestion') {
+      void this.refreshState()
+      if (this.sessionWatchers.has(parsed.sessionId)) {
+        void this.fetchSessionStatus(parsed.sessionId)
+      }
       return
     }
     if (parsed.kind === 'run') {
       void this.refreshState()
+      if (parsed.sessionId && this.sessionWatchers.has(parsed.sessionId)) {
+        void this.fetchSessionStatus(parsed.sessionId)
+      }
       const shouldFetch = this.runWatchers.has(parsed.runId)
         || this.snapshot.focusedRunId === parsed.runId
         || Object.hasOwn(this.snapshot.runsById, parsed.runId)
@@ -327,7 +436,12 @@ export class WorkflowClientStore {
       this.handleEvent(event.data)
     }
     source.onopen = () => {
+      if (this.eventSource !== source || this.disposed) return
+      const shouldResync = this.needsStreamResync || this.hasOpenedStream
+      this.hasOpenedStream = true
+      this.needsStreamResync = false
       this.reconnectAttempt = 0
+      if (shouldResync) this.resyncAll()
     }
     source.addEventListener('workflow', onWorkflowEvent)
     source.onmessage = onWorkflowEvent
@@ -335,8 +449,9 @@ export class WorkflowClientStore {
       if (this.eventSource !== source) return
       source.close()
       this.eventSource = null
+      this.needsStreamResync = true
       if (this.disposed || this.listeners.size === 0) return
-      const delay = RECONNECT_DELAYS_MS[Math.min(this.reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)]!
+      const delay = this.reconnectDelaysMs[Math.min(this.reconnectAttempt, this.reconnectDelaysMs.length - 1)] ?? 1_000
       this.reconnectAttempt += 1
       this.reconnectTimer = setTimeout(() => {
         this.reconnectTimer = null
@@ -353,6 +468,7 @@ export class WorkflowClientStore {
     if (this.eventSource !== null) {
       this.eventSource.close()
       this.eventSource = null
+      if (this.hasOpenedStream) this.needsStreamResync = true
     }
     this.reconnectAttempt = 0
   }
@@ -381,6 +497,54 @@ export class WorkflowClientStore {
       })
     } finally {
       if (this.stateController === controller) this.stateController = null
+    }
+  }
+
+  async fetchSessionStatus(sessionId: string): Promise<SessionStatusResponse | undefined> {
+    if (this.disposed || !sessionId) return undefined
+    this.sessionControllers.get(sessionId)?.abort()
+    const controller = new AbortController()
+    this.sessionControllers.set(sessionId, controller)
+    const generation = (this.sessionGenerations.get(sessionId) ?? 0) + 1
+    this.sessionGenerations.set(sessionId, generation)
+    try {
+      const next = await this.client.sessionStatus(sessionId, undefined, controller.signal)
+      if (this.disposed || controller.signal.aborted || this.sessionGenerations.get(sessionId) !== generation) {
+        return undefined
+      }
+      this.sessionOverlays.set(sessionId, { data: next, seq: ++this.mergeSeq })
+      this.emit({}, true)
+      return next
+    } catch {
+      return undefined
+    } finally {
+      if (this.sessionControllers.get(sessionId) === controller) this.sessionControllers.delete(sessionId)
+    }
+  }
+
+  watchSession(sessionId: string): () => void {
+    if (this.disposed || !sessionId) return () => {}
+    const count = this.sessionWatchers.get(sessionId) ?? 0
+    this.sessionWatchers.set(sessionId, count + 1)
+    if (count === 0) {
+      void this.ensureLoaded()
+      void this.fetchSessionStatus(sessionId)
+    }
+    this.syncFallbackPoll()
+    let active = true
+    return () => {
+      if (!active) return
+      active = false
+      const current = this.sessionWatchers.get(sessionId)
+      if (current === undefined) return
+      if (current <= 1) {
+        this.sessionWatchers.delete(sessionId)
+        this.sessionControllers.get(sessionId)?.abort()
+        this.sessionControllers.delete(sessionId)
+      } else {
+        this.sessionWatchers.set(sessionId, current - 1)
+      }
+      this.syncFallbackPoll()
     }
   }
 
@@ -434,30 +598,55 @@ export class WorkflowClientStore {
     if (existing && existing.revision > run.revision) return
     const runsById = { ...this.snapshot.runsById, [run.id]: run }
     const summary = summarizeRun(run)
+    if (run.sessionId) {
+      const overlay = this.sessionOverlays.get(run.sessionId)
+      if (overlay) {
+        this.sessionOverlays.set(run.sessionId, {
+          data: {
+            ...overlay.data,
+            runs: [summary, ...overlay.data.runs.filter(item => item.id !== run.id)],
+          },
+          seq: ++this.mergeSeq,
+        })
+      }
+    }
     const nextState = this.snapshot.state
       ? {
         ...this.snapshot.state,
         runs: [summary, ...this.snapshot.state.runs.filter(item => item.id !== run.id)].slice(0, 100),
       }
       : null
-    this.emit({
-      runsById,
-      ...(nextState ? { state: nextState } : {}),
-    })
+    this.emit(
+      {
+        runsById,
+        ...(nextState ? { state: nextState } : {}),
+      },
+      true,
+    )
   }
 
   private upsertSuggestion(suggestion: WorkflowSuggestion): void {
-    if (this.disposed || !this.snapshot.state) return
-    const nextSuggestions = [
-      suggestion,
-      ...this.snapshot.state.suggestions.filter(item => item.id !== suggestion.id),
-    ].slice(0, 200)
-    this.emit({
-      state: {
+    if (this.disposed) return
+    const overlay = this.sessionOverlays.get(suggestion.sessionId)
+    if (overlay) {
+      this.sessionOverlays.set(suggestion.sessionId, {
+        data: {
+          ...overlay.data,
+          suggestions: [suggestion, ...overlay.data.suggestions.filter(item => item.id !== suggestion.id)],
+        },
+        seq: ++this.mergeSeq,
+      })
+    }
+    const nextState = this.snapshot.state
+      ? {
         ...this.snapshot.state,
-        suggestions: nextSuggestions,
-      },
-    })
+        suggestions: [
+          suggestion,
+          ...this.snapshot.state.suggestions.filter(item => item.id !== suggestion.id),
+        ].slice(0, 200),
+      }
+      : null
+    this.emit(nextState ? { state: nextState } : {}, true)
   }
 
   upsertTemplate(template: WorkflowTemplate): void {
@@ -486,16 +675,17 @@ export class WorkflowClientStore {
   }
 
   focusRun(runId: string | null): void {
+    if (this.snapshot.startingDraft !== null) return
     this.emit({
       activeTab: 'runs',
       focusedRunId: runId,
-      startingDraft: null,
     })
     if (runId) void this.fetchRun(runId)
   }
 
   async startRunOptimistic(template: WorkflowTemplate, input: StartRunInput): Promise<WorkflowRun> {
     if (this.disposed) throw new Error('workflow_unavailable')
+    if (this.snapshot.startingDraft !== null) throw new Error('start_in_progress')
     const draft: StartingDraft = {
       template,
       task: input.task,
@@ -513,19 +703,34 @@ export class WorkflowClientStore {
       if (this.disposed) return created
       const runsById = { ...this.snapshot.runsById, [created.id]: created }
       const summary = summarizeRun(created)
+      if (created.sessionId) {
+        const overlay = this.sessionOverlays.get(created.sessionId)
+        if (overlay) {
+          this.sessionOverlays.set(created.sessionId, {
+            data: {
+              ...overlay.data,
+              runs: [summary, ...overlay.data.runs.filter(item => item.id !== created.id)],
+            },
+            seq: ++this.mergeSeq,
+          })
+        }
+      }
       const nextState = this.snapshot.state
         ? {
           ...this.snapshot.state,
           runs: [summary, ...this.snapshot.state.runs.filter(item => item.id !== created.id)].slice(0, 100),
         }
         : null
-      this.emit({
-        activeTab: 'runs',
-        focusedRunId: created.id,
-        startingDraft: null,
-        runsById,
-        ...(nextState ? { state: nextState } : {}),
-      })
+      this.emit(
+        {
+          activeTab: 'runs',
+          focusedRunId: created.id,
+          startingDraft: null,
+          runsById,
+          ...(nextState ? { state: nextState } : {}),
+        },
+        true,
+      )
       return created
     } catch (cause) {
       if (!this.disposed) this.emit({ startingDraft: null })
@@ -594,7 +799,11 @@ export class WorkflowClientStore {
     this.stateController = null
     for (const controller of this.runControllers.values()) controller.abort()
     this.runControllers.clear()
+    for (const controller of this.sessionControllers.values()) controller.abort()
+    this.sessionControllers.clear()
     this.runWatchers.clear()
+    this.sessionWatchers.clear()
+    this.sessionOverlays.clear()
     this.listeners.clear()
   }
 }

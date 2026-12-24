@@ -196,6 +196,8 @@ export const en = {
   commandWorkflowTitle: '/workflow',
   suggestionNotPendingError: 'This workflow suggestion has already been started, dismissed, or superseded.',
   suggestionNotFoundError: 'The workflow suggestion could not be found.',
+  suggestionTemplateChangedError: 'The workflow template changed after this suggestion was created. Request a new suggestion to continue.',
+  startInProgressError: 'A workflow run is already starting. Please wait a moment.',
   sessionNotFoundError: 'The bound conversation session is no longer available.',
   eventStreamLimitError: 'Too many live workflow event connections are open.',
   workflowUnavailableError: 'The workflow service is currently unavailable.',
@@ -399,6 +401,8 @@ export const zh: Record<WorkflowLocaleKey, string> = {
   commandWorkflowTitle: '/workflow',
   suggestionNotPendingError: '该工作流建议已启动、已取消或已失效。',
   suggestionNotFoundError: '未找到对应的工作流建议。',
+  suggestionTemplateChangedError: '该建议生成后工作流模板已变更，请重新发起工作流建议后再启动。',
+  startInProgressError: '正在启动新的工作流运行，请稍候。',
   sessionNotFoundError: '绑定的对话会话不可用。',
   eventStreamLimitError: '实时事件连接数已达上限。',
   workflowUnavailableError: '工作流服务暂不可用。',
@@ -461,6 +465,8 @@ export function errorLabel(code: string, t: Translate): string {
     case 'step_timeout': return t('stepTimeout')
     case 'suggestion_not_pending': return t('suggestionNotPendingError')
     case 'suggestion_not_found': return t('suggestionNotFoundError')
+    case 'suggestion_template_changed': return t('suggestionTemplateChangedError')
+    case 'start_in_progress': return t('startInProgressError')
     case 'session_not_found': return t('sessionNotFoundError')
     case 'event_stream_limit': return t('eventStreamLimitError')
     case 'workflow_unavailable': return t('workflowUnavailableError')

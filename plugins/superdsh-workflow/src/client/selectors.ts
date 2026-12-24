@@ -1,4 +1,11 @@
-import type { RunSummary, WorkflowSuggestion } from '../types.ts'
+import type {
+  ExecutionMode,
+  RunSummary,
+  WorkflowRun,
+  WorkflowRunStatus,
+  WorkflowSuggestion,
+  WorkflowTemplate,
+} from '../types.ts'
 import { formatElapsed } from './locales.ts'
 import type { Translate } from './locales.ts'
 import { isActiveRunStatus } from './store.ts'
@@ -179,4 +186,55 @@ export function selectDockState(
     item => item.status === 'pending' && item.commandId === undefined && item.turn === undefined,
   )
   return { activeRun, unanchoredSuggestion }
+}
+
+export interface RunViewPresentation {
+  readonly isStarting: boolean
+  readonly template: WorkflowTemplate | undefined
+  readonly displayedRun: WorkflowRun | undefined
+  readonly canOperateOnRun: boolean
+  readonly title: string
+  readonly cwd: string
+  readonly mode: ExecutionMode
+  readonly status: WorkflowRunStatus | 'pending'
+  readonly clockStartMs: number | undefined
+  readonly clockEndMs: number | undefined
+}
+
+/**
+ * Resolve what the Run view renders. While a new run is being created (`startingDraft !== null`),
+ * any previously focused run is completely isolated from the canvas, inspector, and action buttons.
+ */
+export function resolveRunViewPresentation(
+  snapshot: Pick<WorkflowClientSnapshot, 'startingDraft' | 'runsById'>,
+  effectiveRunId: string | null,
+): RunViewPresentation {
+  const draft = snapshot.startingDraft
+  if (draft !== null) {
+    return {
+      isStarting: true,
+      template: draft.template,
+      displayedRun: undefined,
+      canOperateOnRun: false,
+      title: draft.task,
+      cwd: draft.cwd,
+      mode: draft.mode,
+      status: 'running',
+      clockStartMs: draft.startedAt,
+      clockEndMs: undefined,
+    }
+  }
+  const run = effectiveRunId ? snapshot.runsById[effectiveRunId] : undefined
+  return {
+    isStarting: false,
+    template: run?.template,
+    displayedRun: run,
+    canOperateOnRun: run !== undefined,
+    title: run?.summaryTitle ?? run?.task ?? run?.template.name ?? '',
+    cwd: run?.cwd ?? '',
+    mode: run?.executionMode ?? 'simulated',
+    status: run?.status ?? 'pending',
+    clockStartMs: run?.createdAt,
+    clockEndMs: run && run.status !== 'running' ? run.updatedAt : undefined,
+  }
 }

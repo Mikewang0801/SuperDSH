@@ -52,7 +52,11 @@ export function WorkflowChatCard({
 }: HorizontalCardProps) {
   const boundRunId = suggestion?.runId ?? runSummary?.id
   const liveRun: WorkflowRun | undefined = boundRunId ? snapshot.runsById[boundRunId] : undefined
-  const summary: RunSummary | undefined = runSummary ?? (boundRunId ? snapshot.state?.runs.find(item => item.id === boundRunId) : undefined)
+  const summary: RunSummary | undefined = runSummary
+    ?? (boundRunId && suggestion
+      ? snapshot.runsBySession[suggestion.sessionId]?.find(item => item.id === boundRunId)
+      : undefined)
+    ?? (boundRunId ? snapshot.state?.runs.find(item => item.id === boundRunId) : undefined)
   const nativeAvailable = snapshot.state?.nativeExecution.available ?? false
 
   const [selectedMode, setSelectedMode] = useState<ExecutionMode>(
@@ -356,6 +360,7 @@ export function WorkflowTurnTailCard({
   t,
 }: PropsRuntime<'conversation.chat.turnTail'> & PropsLocale<'superdsh-workflow'> & WorkflowChatInjected) {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+  useEffect(() => store.watchSession(sessionId), [sessionId, store])
   const { suggestions, runs } = selectTurnTailItems(snapshot, sessionId, turn.turn)
   if (suggestions.length === 0 && runs.length === 0) return null
 
@@ -396,6 +401,7 @@ export function WorkflowCommandView({
   t,
 }: PropsRuntime<'conversation.chat.commandview'> & PropsLocale<'superdsh-workflow'> & WorkflowChatInjected) {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+  useEffect(() => store.watchSession(sessionId), [sessionId, store])
   const suggestion = selectCommandSuggestion(snapshot, sessionId, String(node.commandId))
   const failed = node.outcome?.kind === 'error'
   const text = node.outcome?.text
@@ -429,6 +435,7 @@ export function WorkflowSessionDock({
   t,
 }: PropsRuntime<'conversation.input.dock'> & PropsLocale<'superdsh-workflow'> & WorkflowChatInjected) {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+  useEffect(() => store.watchSession(sessionId), [sessionId, store])
   const { activeRun, unanchoredSuggestion } = selectDockState(snapshot, sessionId)
   const [expanded, setExpanded] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())

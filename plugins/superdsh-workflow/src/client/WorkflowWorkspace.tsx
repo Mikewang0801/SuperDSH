@@ -5,6 +5,7 @@ import type { ExecutionMode, WorkflowStepDef, WorkflowTemplate } from '../types.
 import { serializeWorkflowYaml } from '../yaml.ts'
 import { DagCanvas } from './DagCanvas.tsx'
 import { errorLabel, formatElapsed, formatRunModeSummary } from './locales.ts'
+import { resolveRunViewPresentation } from './selectors.ts'
 import { StepEditor } from './StepEditor.tsx'
 import { StepInspector } from './StepInspector.tsx'
 import { isActiveRunStatus, isRetryableRun, toClientError } from './store.ts'
@@ -85,14 +86,15 @@ export function WorkflowWorkspace({
     setModeInitialized(true)
   }, [state, modeInitialized])
 
-  // Auto-select latest run if none focused and not creating
+  // Auto-select latest run if none focused and not creating; isolate old run while startingDraft is in flight
   const effectiveRunId = snapshot.focusedRunId ?? state?.runs[0]?.id ?? null
-  const activeRun = effectiveRunId ? snapshot.runsById[effectiveRunId] : undefined
+  const runView = resolveRunViewPresentation(snapshot, effectiveRunId)
+  const displayedRun = runView.displayedRun
 
   useEffect(() => {
-    if (!effectiveRunId || creatingRun || activeTab !== 'runs') return
+    if (!effectiveRunId || creatingRun || startingDraft !== null || activeTab !== 'runs') return
     return store.watchRun(effectiveRunId)
-  }, [effectiveRunId, creatingRun, activeTab, store])
+  }, [effectiveRunId, creatingRun, startingDraft, activeTab, store])
 
   // Clear creation screen if another view focuses a run via deep link
   useEffect(() => {
@@ -102,7 +104,7 @@ export function WorkflowWorkspace({
   }, [snapshot.focusedRunId])
 
   // Live clock for running workflow
-  const isRunning = activeRun?.status === 'running' || startingDraft !== null
+  const isRunning = displayedRun?.status === 'running' || startingDraft !== null
   useEffect(() => {
     if (!isRunning) return
     setNowMs(Date.now())
@@ -168,20 +170,20 @@ export function WorkflowWorkspace({
   const workspace = state?.workspaces.find(item => item.path === cwd)?.path ?? state?.workspaces[0]?.path ?? ''
   const displayedError = localError ?? snapshot.error
 
-  const runTemplate = startingDraft?.template ?? activeRun?.template
+  const runTemplate = runView.template
   const runPickedStep = runTemplate?.steps.find(
-    step => step.id === (selectedStepId ?? activeRun?.stepId ?? runTemplate.entryStepId),
+    step => step.id === (selectedStepId ?? displayedRun?.stepId ?? runTemplate.entryStepId),
   ) ?? runTemplate?.steps[0]
 
   const templatePickedStep = editableTemplate?.steps.find(
     step => step.id === (selectedStepId ?? editableTemplate.entryStepId),
   ) ?? editableTemplate?.steps[0]
 
-  const showNewRunForm = activeTab === 'runs' && (creatingRun || (!activeRun && !startingDraft && !effectiveRunId))
+  const showNewRunForm = activeTab === 'runs' && startingDraft === null && (creatingRun || (!displayedRun && !effectiveRunId))
 
   const handleStartNewRun = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (!baseTemplate || !workspace || !task.trim() || busy) return
+    if (!baseTemplate || !workspace || !task.trim() || busy || startingDraft !== null) return
     const submittedTask = task.trim()
     const submittedMode = mode === 'provider' && !state?.nativeExecution.available ? 'simulated' : mode
     setLocalError(null)
@@ -203,9 +205,9 @@ export function WorkflowWorkspace({
   }
 
   const handleRunAction = (method: 'pick' | 'review' | 'input' | 'cancel' | 'retry', data?: object) => {
-    if (!activeRun) return
+    if (!runView.canOperateOnRun || !displayedRun) return
     void withBusy(async () => {
-      await store.performRunAction(activeRun, method, data)
+      await store.performRunAction(displayedRun, method, data)
       setSelectedStepId(undefined)
     })
   }
@@ -291,7 +293,8 @@ export function WorkflowWorkspace({
             <select
               className="sdshWfHistorySelect"
               aria-label={t('history')}
-              value={creatingRun ? '' : (effectiveRunId ?? '')}
+              disabled={startingDraft !== null}
+              value={creatingRun || startingDraft !== null ? '' : (effectiveRunId ?? '')}
               onChange={(event) => {
                 const id = event.target.value
                 setLocalError(null)
@@ -305,7 +308,7 @@ export function WorkflowWorkspace({
                 store.focusRun(id)
               }}
             >
-              {creatingRun && <option value="">{t('newRun')}</option>}
+              {(creatingRun || startingDraft !== null) && <option value="">{startingDraft ? t('startingRun') : t('newRun')}</option>}
               {state.runs.map(item => (
                 <option key={item.id} value={item.id}>
                   {(item.summaryTitle ?? item.templateName)} · {t(item.status)}
@@ -318,7 +321,7 @@ export function WorkflowWorkspace({
             type="button"
             data-variant="primary"
             className="sdshWfNewRunBtn"
-            disabled={!state || busy}
+            disabled={!state || busy || startingDraft !== null}
             onClick={() => {
               store.setActiveTab('runs')
               setCreatingRun(true)
@@ -435,7 +438,7 @@ export function WorkflowWorkspace({
               <form className="sdshWfNewRunCard" onSubmit={handleStartNewRun}>
                 <div className="sdshWfNewRunHead">
                   <h2>{t('newRun')}</h2>
-                  {(activeRun || state.runs.length > 0) && (
+                  {(displayedRun || state.runs.length > 0) && (
                     <button type="button" className="sdshWfGhostBtn" onClick={() => setCreatingRun(false)}>
                       {t('backToRun')}
                     </button>
@@ -515,41 +518,39 @@ export function WorkflowWorkspace({
                   <div className="sdshWfRunHeaderMain">
                     <span
                       className="sdshWfStatusDot"
-                      data-status={startingDraft ? 'running' : (activeRun?.status ?? 'pending')}
+                      data-status={runView.status}
                       aria-hidden="true"
                     />
-                    <strong className="sdshWfRunTitle" title={startingDraft?.task ?? activeRun?.task ?? ''}>
-                      {startingDraft?.task ?? activeRun?.summaryTitle ?? activeRun?.task ?? runTemplate.name}
+                    <strong className="sdshWfRunTitle" title={runView.title}>
+                      {runView.title || runTemplate.name}
                     </strong>
                     <span className="sdshWfPill">
-                      {workspaceDisplayName(startingDraft?.cwd ?? activeRun?.cwd ?? '', state.workspaces)}
+                      {workspaceDisplayName(runView.cwd, state.workspaces)}
                     </span>
                     <span
                       className="sdshWfPill"
-                      title={formatRunModeSummary(startingDraft?.mode ?? activeRun?.executionMode ?? 'simulated', t)}
+                      title={formatRunModeSummary(runView.mode, t)}
                     >
-                      {t(startingDraft?.mode ?? activeRun?.executionMode ?? 'simulated')}
+                      {t(runView.mode)}
                     </span>
                     <span className="sdshWfRunClock">
-                      {startingDraft
-                        ? formatElapsed(nowMs - startingDraft.startedAt)
-                        : activeRun
-                          ? formatElapsed((activeRun.status === 'running' ? nowMs : activeRun.updatedAt) - activeRun.createdAt)
-                          : ''}
+                      {runView.clockStartMs !== undefined
+                        ? formatElapsed((runView.clockEndMs ?? nowMs) - runView.clockStartMs)
+                        : ''}
                     </span>
                   </div>
 
                   <div className="sdshWfRunHeaderActions">
-                    {activeRun?.sessionId && (
+                    {runView.canOperateOnRun && displayedRun?.sessionId && (
                       <button
                         type="button"
                         className="sdshWfGhostBtn"
-                        onClick={() => handleOpenSummarySession(activeRun.sessionId!)}
+                        onClick={() => handleOpenSummarySession(displayedRun.sessionId!)}
                       >
                         {t('openSummarySession')}
                       </button>
                     )}
-                    {activeRun && isRetryableRun(activeRun) && (
+                    {runView.canOperateOnRun && displayedRun && isRetryableRun(displayedRun) && (
                       <button
                         type="button"
                         disabled={busy}
@@ -558,7 +559,7 @@ export function WorkflowWorkspace({
                         {t('retry')}
                       </button>
                     )}
-                    {activeRun && isActiveRunStatus(activeRun.status) && (
+                    {runView.canOperateOnRun && displayedRun && isActiveRunStatus(displayedRun.status) && (
                       <button
                         type="button"
                         data-variant="danger"
@@ -575,7 +576,7 @@ export function WorkflowWorkspace({
                   <DagCanvas
                     key={runTemplate.id}
                     template={runTemplate}
-                    run={activeRun}
+                    run={displayedRun}
                     orchestratorRoles={state.orchestratorRoles}
                     selected={runPickedStep?.id}
                     onSelect={setSelectedStepId}
@@ -583,7 +584,7 @@ export function WorkflowWorkspace({
                   />
                   <StepInspector
                     template={runTemplate}
-                    run={activeRun}
+                    run={displayedRun}
                     startingDraft={startingDraft}
                     selectedStep={runPickedStep}
                     state={state}

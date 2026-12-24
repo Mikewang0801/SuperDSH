@@ -14,6 +14,7 @@ import { en, errorLabel, formatElapsed, formatRunModeSummary, zh } from '../src/
 import {
   getNavBadgeState,
   getSidebarRowView,
+  resolveRunViewPresentation,
   selectCommandSuggestion,
   selectDockState,
   selectTurnTailItems,
@@ -171,6 +172,9 @@ test('locales cover all zh/en keys, deduplicate simulated summary, and format v3
   assert.equal(formatRunModeSummary('simulated', tEn), en.preview)
   assert.equal(errorLabel('suggestion_not_pending', tZh), zh.suggestionNotPendingError)
   assert.equal(errorLabel('suggestion_not_found', tEn), en.suggestionNotFoundError)
+  assert.equal(errorLabel('suggestion_template_changed', tZh), zh.suggestionTemplateChangedError)
+  assert.equal(errorLabel('suggestion_template_changed', tEn), en.suggestionTemplateChangedError)
+  assert.equal(errorLabel('start_in_progress', tEn), en.startInProgressError)
   assert.equal(errorLabel('session_not_found', tEn), en.sessionNotFoundError)
   assert.equal(errorLabel('event_stream_limit', tZh), zh.eventStreamLimitError)
   assert.equal(formatElapsed(65_000), '01:05')
@@ -401,4 +405,224 @@ test('sidebar selectors compute leading/trailing/hover views and nav badge tones
     visible: true, count: 3, label: '3', tone: 'warn',
   })
   assert.equal(getNavBadgeState({ activeCount: 120, attentionCount: 0 }).label, '99+')
+})
+
+test('SSE reconnect while idle resyncs global state, watched sessions, and watched runs', async () => {
+  const sources: FakeEventSource[] = []
+  let serverSuggestions: WorkflowSuggestion[] = []
+  let serverRun = makeRun({ id: 'run-idle', status: 'waiting_review', sessionId: 'sess-watch', revision: 1, updatedAt: 2_000 })
+  let stateCalls = 0
+  let sessionCalls = 0
+  let runCalls = 0
+
+  const store = new WorkflowClientStore({
+    client: createFakeClient({
+      state: async () => {
+        stateCalls += 1
+        return makeState({ runs: [summarizeRun(serverRun)], suggestions: [...serverSuggestions] })
+      },
+      sessionStatus: async (sessionId) => {
+        sessionCalls += 1
+        assert.equal(sessionId, 'sess-watch')
+        return { runs: [summarizeRun(serverRun)], suggestions: [...serverSuggestions] }
+      },
+      run: async () => {
+        runCalls += 1
+        return structuredClone(serverRun)
+      },
+    }),
+    createEventSource: () => {
+      const es = new FakeEventSource()
+      sources.push(es)
+      return es
+    },
+    reconnectDelaysMs: [5],
+    pollIntervalMs: 60_000,
+  })
+
+  const unsub = store.subscribe(() => {})
+  const unwatchSess = store.watchSession('sess-watch')
+  const unwatchRun = store.watchRun('run-idle')
+  await new Promise(resolve => setTimeout(resolve, 15))
+
+  assert.equal(sources.length, 1)
+  sources[0]!.onopen?.({} as Event)
+  await new Promise(resolve => setTimeout(resolve, 10))
+  const stateBefore = stateCalls
+  const sessionBefore = sessionCalls
+  const runBefore = runCalls
+
+  // Disconnect while completely idle (0 running runs, no fallback polling)
+  sources[0]!.onerror?.({} as Event)
+  assert.equal(sources[0]!.closed, true)
+
+  // Changes occur while disconnected
+  const missedSuggestion = makeSuggestion({ id: 'sug-missed', sessionId: 'sess-watch', updatedAt: 9_000 })
+  serverSuggestions = [missedSuggestion]
+  serverRun = { ...serverRun, status: 'completed', revision: 2, updatedAt: 9_500 }
+
+  // Wait for reconnect timer to open a second EventSource
+  await new Promise(resolve => setTimeout(resolve, 25))
+  assert.equal(sources.length, 2)
+
+  // Reconnect onopen triggers full resync
+  sources[1]!.onopen?.({} as Event)
+  await new Promise(resolve => setTimeout(resolve, 20))
+
+  assert.ok(stateCalls > stateBefore, 'reconnect should resync global state')
+  assert.ok(sessionCalls > sessionBefore, 'reconnect should resync watched session')
+  assert.ok(runCalls > runBefore, 'reconnect should resync watched run')
+  assert.equal(store.getSnapshot().suggestionsBySession['sess-watch']?.[0]?.id, 'sug-missed')
+  assert.equal(store.getSnapshot().runsById['run-idle']?.status, 'completed')
+
+  unwatchRun()
+  unwatchSess()
+  unsub()
+  store.dispose()
+})
+
+test('watchSession fetches GET /session/status independently so old sessions outside global cap keep cards live', async () => {
+  const oldSuggestion = makeSuggestion({ id: 'sug-old-sess', sessionId: 'sess-old', status: 'pending', updatedAt: 1_500 })
+  const oldRun = makeRun({ id: 'run-old-sess', sessionId: 'sess-old', status: 'waiting_input', origin: 'chat', updatedAt: 1_600 })
+  let sessionStatusCalls = 0
+
+  const store = new WorkflowClientStore({
+    client: createFakeClient({
+      // Global state omits sess-old (simulating global 100-run / 200-suggestion truncation)
+      state: async () => makeState({ runs: [], suggestions: [] }),
+      sessionStatus: async (sessionId) => {
+        sessionStatusCalls += 1
+        assert.equal(sessionId, 'sess-old')
+        return { runs: [summarizeRun(oldRun)], suggestions: [oldSuggestion] }
+      },
+      dismissSuggestion: async (id) => ({ ...oldSuggestion, id, status: 'dismissed', updatedAt: 2_000 }),
+    }),
+    createEventSource: () => null,
+    pollIntervalMs: 60_000,
+  })
+
+  await store.refreshState()
+  assert.equal(store.getSnapshot().suggestionsBySession['sess-old'], undefined)
+
+  // Multiple chat slots watching the same session coalesce to a single GET /session/status
+  const w1 = store.watchSession('sess-old')
+  const w2 = store.watchSession('sess-old')
+  await new Promise(resolve => setTimeout(resolve, 15))
+  assert.equal(sessionStatusCalls, 1)
+  assert.equal(store.getSnapshot().suggestionsBySession['sess-old']?.[0]?.id, 'sug-old-sess')
+  assert.equal(store.getSnapshot().runsBySession['sess-old']?.[0]?.id, 'run-old-sess')
+  assert.equal(store.getSnapshot().activeCount, 1)
+  assert.equal(store.getSnapshot().attentionCount, 1)
+
+  // Local mutation updates session overlay immediately even though global state didn't contain it
+  await store.dismissSuggestion('sug-old-sess')
+  assert.equal(store.getSnapshot().suggestionsBySession['sess-old']?.[0]?.status, 'dismissed')
+
+  w1()
+  w2()
+  store.dispose()
+})
+
+test('starting a new run while an old run is focused isolates old run display/actions and blocks concurrent second start', async () => {
+  const oldTemplate: WorkflowTemplate = structuredClone(BUILTIN_TEMPLATES[0]!)
+  const newTemplate: WorkflowTemplate = structuredClone(BUILTIN_TEMPLATES[1]!)
+  const oldRun = makeRun({
+    id: 'run-old',
+    template: oldTemplate,
+    status: 'waiting_review',
+    sessionId: 'sess-old',
+    task: 'Existing task',
+    summaryTitle: '工作流 · Existing task',
+  })
+  let resolveStart!: (run: WorkflowRun) => void
+  let rejectStart!: (error: Error) => void
+
+  const store = new WorkflowClientStore({
+    client: createFakeClient({
+      state: async () => makeState({ runs: [summarizeRun(oldRun)] }),
+      run: async () => oldRun,
+      start: () => new Promise<WorkflowRun>((resolve, reject) => {
+        resolveStart = resolve
+        rejectStart = reject
+      }),
+    }),
+    createEventSource: () => null,
+    pollIntervalMs: 60_000,
+  })
+
+  await store.refreshState()
+  store.focusRun('run-old')
+  await new Promise(resolve => setTimeout(resolve, 15))
+
+  const beforeView = resolveRunViewPresentation(store.getSnapshot(), store.getSnapshot().focusedRunId)
+  assert.equal(beforeView.isStarting, false)
+  assert.equal(beforeView.displayedRun?.id, 'run-old')
+  assert.equal(beforeView.canOperateOnRun, true)
+
+  // Start a new run with a different template while run-old is still focused
+  const firstStart = store.startRunOptimistic(newTemplate, {
+    templateId: newTemplate.id,
+    cwd: 'D:\\repo',
+    task: 'Brand new task',
+    executionMode: 'simulated',
+    origin: 'workspace_panel',
+  })
+
+  // While POST /runs/start is pending, old run is completely isolated from canvas/inspector/actions
+  const duringView = resolveRunViewPresentation(store.getSnapshot(), store.getSnapshot().focusedRunId)
+  assert.equal(duringView.isStarting, true)
+  assert.equal(duringView.template?.id, newTemplate.id)
+  assert.equal(duringView.title, 'Brand new task')
+  assert.equal(duringView.displayedRun, undefined)
+  assert.equal(duringView.canOperateOnRun, false)
+
+  // Second concurrent start is rejected and does NOT clobber startingDraft
+  await assert.rejects(
+    store.startRunOptimistic(oldTemplate, {
+      templateId: oldTemplate.id,
+      cwd: 'D:\\repo',
+      task: 'Conflicting second start',
+      executionMode: 'simulated',
+    }),
+    /start_in_progress/u,
+  )
+  assert.equal(store.getSnapshot().startingDraft?.task, 'Brand new task')
+
+  // focusRun during startingDraft is ignored so it cannot leak the old run back in
+  store.focusRun('run-old')
+  assert.equal(store.getSnapshot().startingDraft?.task, 'Brand new task')
+
+  // Failure cleanly clears startingDraft and restores ability to recover old run or retry
+  rejectStart(new Error('workspace_busy'))
+  await assert.rejects(firstStart, /workspace_busy/u)
+  const afterFailView = resolveRunViewPresentation(store.getSnapshot(), store.getSnapshot().focusedRunId)
+  assert.equal(afterFailView.isStarting, false)
+  assert.equal(afterFailView.displayedRun?.id, 'run-old')
+  assert.equal(afterFailView.canOperateOnRun, true)
+
+  // Retry succeeds and atomically transitions to the newly created run
+  const retryStart = store.startRunOptimistic(newTemplate, {
+    templateId: newTemplate.id,
+    cwd: 'D:\\repo',
+    task: 'Brand new task',
+    executionMode: 'simulated',
+    origin: 'workspace_panel',
+  })
+  const created = makeRun({
+    id: 'run-brand-new',
+    template: newTemplate,
+    task: 'Brand new task',
+    summaryTitle: '工作流 · Brand new task',
+    status: 'waiting_pick',
+    sessionId: 'sess-new',
+  })
+  resolveStart(created)
+  await retryStart
+
+  const afterSuccessView = resolveRunViewPresentation(store.getSnapshot(), store.getSnapshot().focusedRunId)
+  assert.equal(afterSuccessView.isStarting, false)
+  assert.equal(afterSuccessView.displayedRun?.id, 'run-brand-new')
+  assert.equal(afterSuccessView.template?.id, newTemplate.id)
+  assert.equal(afterSuccessView.canOperateOnRun, true)
+  store.dispose()
 })
