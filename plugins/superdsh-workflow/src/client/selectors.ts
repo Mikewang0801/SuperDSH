@@ -43,7 +43,7 @@ export interface DockFallbackRun {
 
 export interface DockSelection {
   readonly activeRun?: RunSummary
-  readonly fallbackRun?: DockFallbackRun
+  readonly fallbackRuns: readonly DockFallbackRun[]
   readonly unanchoredSuggestion?: WorkflowSuggestion
 }
 
@@ -182,13 +182,10 @@ export function selectTurnTailItems(
  * Select dock content above the composer:
  * - `activeRun`: compact sticky status bar for an active run that IS already mounted inline
  *   in the transcript (`commandview` / `turnTail`).
- * - `fallbackRun`: full run card (active OR terminal) when the session's active/latest run has
- *   NO inline card mounted (e.g. blank Hero sessions where `turn/start` has not occurred). Keeps
- *   its originating suggestion binding so the card transitions seamlessly from pending -> active ->
- *   terminal and yields as soon as an inline transcript card mounts for that suggestion or run.
- * - `unanchoredSuggestion`: pending suggestion fallback when no inline card is mounted for it.
- *   Selected independently of `activeRun` / `fallbackRun` so a second `/workflow run` while a
- *   run is already active remains immediately accessible in the dock.
+ * - `fallbackRuns`: active runs and terminal results without a transcript card, each paired
+ *   with its originating suggestion when available. An inline card takes over only its own run.
+ * - `unanchoredSuggestion`: pending suggestion without a transcript card. It can coexist with
+ *   active runs and results in the dock.
  */
 export function selectDockState(
   snapshot: Pick<WorkflowClientSnapshot, 'runsBySession' | 'suggestionsBySession'> & {
@@ -202,8 +199,9 @@ export function selectDockState(
   const mountedSuggestions = snapshot.mountedSuggestionIds
   const mountedRuns = snapshot.mountedRunIds
 
-  const findLinkedSuggestion = (runId: string): WorkflowSuggestion | undefined =>
-    sessionSuggestions.find(item => item.runId === runId)
+  const suggestionsByRunId = new Map(
+    sessionSuggestions.flatMap(item => item.runId ? [[item.runId, item] as const] : []),
+  )
 
   const isSuggestionMounted = (item: WorkflowSuggestion): boolean => {
     if (mountedSuggestions !== undefined) return mountedSuggestions.has(item.id)
@@ -213,7 +211,7 @@ export function selectDockState(
   const isRunMounted = (run: RunSummary): boolean => {
     if (mountedRuns === undefined && mountedSuggestions === undefined) return true
     if (mountedRuns?.has(run.id)) return true
-    const linked = findLinkedSuggestion(run.id)
+    const linked = suggestionsByRunId.get(run.id)
     if (linked && mountedSuggestions?.has(linked.id)) return true
     return false
   }
@@ -222,30 +220,12 @@ export function selectDockState(
     item => item.status === 'pending' && !isSuggestionMounted(item),
   )
 
-  const activeCandidate = sessionRuns.find(run => isActiveRunStatus(run.status))
-  let activeRun: RunSummary | undefined
-  let fallbackRun: DockFallbackRun | undefined
+  const activeRun = sessionRuns.find(run => isActiveRunStatus(run.status) && isRunMounted(run))
+  const fallbackRuns = sessionRuns
+    .filter(run => !isRunMounted(run))
+    .map(run => ({ run, suggestion: suggestionsByRunId.get(run.id) }))
 
-  if (activeCandidate) {
-    if (isRunMounted(activeCandidate)) {
-      activeRun = activeCandidate
-    } else {
-      fallbackRun = {
-        run: activeCandidate,
-        suggestion: findLinkedSuggestion(activeCandidate.id),
-      }
-    }
-  } else {
-    const latestRun = sessionRuns[0]
-    if (latestRun && !isRunMounted(latestRun)) {
-      fallbackRun = {
-        run: latestRun,
-        suggestion: findLinkedSuggestion(latestRun.id),
-      }
-    }
-  }
-
-  return { activeRun, fallbackRun, unanchoredSuggestion }
+  return { activeRun, fallbackRuns, unanchoredSuggestion }
 }
 
 export interface RunViewPresentation {

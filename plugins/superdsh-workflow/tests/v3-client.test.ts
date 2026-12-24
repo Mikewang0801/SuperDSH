@@ -1041,14 +1041,14 @@ test('blank Hero session renders /workflow run pending suggestion, active run, c
   assert.equal(store.getSnapshot().mountedRunIds.has('run-hero-1'), false)
   const beforeStart = selectDockState(store.getSnapshot(), 'sess-hero')
   assert.equal(beforeStart.unanchoredSuggestion?.id, 'sug-hero-cmd-1')
-  assert.equal(beforeStart.fallbackRun, undefined)
+  assert.deepEqual(beforeStart.fallbackRuns, [])
   assert.equal(beforeStart.activeRun, undefined)
 
   // 2. Start first suggestion without sending a regular message: dock keeps full fallbackRun bound to same runId + suggestion
   await store.startSuggestion('sug-hero-cmd-1', 'simulated')
   const afterStart = selectDockState(store.getSnapshot(), 'sess-hero')
-  assert.equal(afterStart.fallbackRun?.run.id, 'run-hero-1')
-  assert.equal(afterStart.fallbackRun?.suggestion?.id, 'sug-hero-cmd-1')
+  assert.equal(afterStart.fallbackRuns[0]?.run.id, 'run-hero-1')
+  assert.equal(afterStart.fallbackRuns[0]?.suggestion?.id, 'sug-hero-cmd-1')
   assert.equal(afterStart.activeRun, undefined)
   assert.equal(afterStart.unanchoredSuggestion, undefined)
 
@@ -1056,7 +1056,7 @@ test('blank Hero session renders /workflow run pending suggestion, active run, c
   suggestions = [heroSuggestion2, { ...heroSuggestion1, status: 'started', runId: heroRun1.id, updatedAt: 3_000 }]
   await store.refreshState()
   const withSecond = selectDockState(store.getSnapshot(), 'sess-hero')
-  assert.equal(withSecond.fallbackRun?.run.id, 'run-hero-1')
+  assert.equal(withSecond.fallbackRuns[0]?.run.id, 'run-hero-1')
   assert.equal(withSecond.unanchoredSuggestion?.id, 'sug-hero-cmd-2')
 
   // 4. Transcript mounts inline cards (e.g. after turn/start): dock yields full cards with ref-counted dedupe
@@ -1065,7 +1065,7 @@ test('blank Hero session renders /workflow run pending suggestion, active run, c
   const unregRun1b = store.registerInlineRun('run-hero-1')
   const unregSug2 = store.registerInlineSuggestion('sug-hero-cmd-2')
   const handedOffActive = selectDockState(store.getSnapshot(), 'sess-hero')
-  assert.equal(handedOffActive.fallbackRun, undefined)
+  assert.deepEqual(handedOffActive.fallbackRuns, [])
   assert.equal(handedOffActive.activeRun?.id, 'run-hero-1')
   assert.equal(handedOffActive.unanchoredSuggestion, undefined)
 
@@ -1082,14 +1082,14 @@ test('blank Hero session renders /workflow run pending suggestion, active run, c
   suggestions = [{ ...heroSuggestion1, status: 'started', runId: heroRun1.id, updatedAt: 3_000 }]
   await store.refreshState()
   const terminalBlank = selectDockState(store.getSnapshot(), 'sess-hero')
-  assert.equal(terminalBlank.fallbackRun?.run.id, 'run-hero-1')
-  assert.equal(terminalBlank.fallbackRun?.run.status, 'completed')
+  assert.equal(terminalBlank.fallbackRuns[0]?.run.id, 'run-hero-1')
+  assert.equal(terminalBlank.fallbackRuns[0]?.run.status, 'completed')
   assert.equal(terminalBlank.activeRun, undefined)
 
   // Once transcript mounts the completed run card, terminal dock yields completely
   const unregDone = store.registerInlineRun('run-hero-1')
   const terminalHandedOff = selectDockState(store.getSnapshot(), 'sess-hero')
-  assert.equal(terminalHandedOff.fallbackRun, undefined)
+  assert.deepEqual(terminalHandedOff.fallbackRuns, [])
   assert.equal(terminalHandedOff.activeRun, undefined)
   assert.equal(terminalHandedOff.unanchoredSuggestion, undefined)
   unregDone()

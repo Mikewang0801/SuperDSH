@@ -530,9 +530,13 @@ export function WorkflowSessionDock({
 }: PropsRuntime<'conversation.input.dock'> & PropsLocale<'superdsh-workflow'> & WorkflowChatInjected) {
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
   useEffect(() => store.watchSession(sessionId), [sessionId, store])
-  const { activeRun, fallbackRun, unanchoredSuggestion } = selectDockState(snapshot, sessionId)
+  const { activeRun, fallbackRuns, unanchoredSuggestion } = selectDockState(snapshot, sessionId)
   const [expanded, setExpanded] = useState(false)
+  const [selectedRunId, setSelectedRunId] = useState<string>()
   const [nowMs, setNowMs] = useState(() => Date.now())
+  const fallbackRun = fallbackRuns.find(({ run }) => run.id === selectedRunId)
+    ?? fallbackRuns.find(({ run }) => isActiveRunStatus(run.status))
+    ?? fallbackRuns[0]
 
   useEffect(() => {
     setExpanded(false)
@@ -598,6 +602,20 @@ export function WorkflowSessionDock({
             />
           )}
         </>
+      )}
+      {fallbackRun && fallbackRuns.length > 1 && (
+        <select
+          className="sdshWfDockRunSelect"
+          aria-label={t('selectDockRun')}
+          value={fallbackRun.run.id}
+          onChange={event => setSelectedRunId(event.target.value)}
+        >
+          {fallbackRuns.map(({ run }) => (
+            <option key={run.id} value={run.id}>
+              {run.task.replace(/\s+/gu, ' ').slice(0, 80)} · {t(run.status)}
+            </option>
+          ))}
+        </select>
       )}
       {fallbackRun && (
         <WorkflowChatCard

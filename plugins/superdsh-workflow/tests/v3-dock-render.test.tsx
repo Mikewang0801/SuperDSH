@@ -1,6 +1,9 @@
-import { createElement } from 'react'
+// @vitest-environment jsdom
+
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { BUILTIN_TEMPLATES } from '../src/templates.ts'
 import type {
@@ -101,7 +104,7 @@ function createFakeClient(overrides: Partial<WorkflowApiClient> = {}): WorkflowA
   }
 }
 
-function renderDock(store: WorkflowClientStore, sessionId: string): string {
+function dockElement(store: WorkflowClientStore, sessionId: string) {
   const dockProps = {
     session: {} as PropsRuntime<'conversation.input.dock'>['session'],
     input: {} as PropsRuntime<'conversation.input.dock'>['input'],
@@ -111,7 +114,11 @@ function renderDock(store: WorkflowClientStore, sessionId: string): string {
     openChildSession: () => true,
     focusRunInCanvas: () => {},
   } as unknown as Parameters<typeof WorkflowSessionDock>[0]
-  return renderToStaticMarkup(createElement(WorkflowSessionDock, dockProps))
+  return createElement(WorkflowSessionDock, dockProps)
+}
+
+function renderDock(store: WorkflowClientStore, sessionId: string): string {
+  return renderToStaticMarkup(dockElement(store, sessionId))
 }
 
 function renderCommandView(store: WorkflowClientStore, sessionId: string, commandId: string, args = 'run'): string {
@@ -430,4 +437,100 @@ describe('WorkflowSessionDock real React rendering regression', () => {
     unregRun()
     store.dispose()
   })
+  it('keeps both Hero runs actionable after starting the second suggestion and hands off only the matching result', async () => {
+    const sessionId = 'sess-hero'
+    const secondSuggestion = makeSuggestion({
+      id: 'sug-hero-2', title: BUILTIN_TEMPLATES[0]!.name, task: 'Second workflow', updatedAt: 3_000,
+    })
+    const first = makeRun({
+      status: 'waiting_input', stepId: BUILTIN_TEMPLATES[0]!.steps.at(-2)!.id,
+      summaryTitle: secondSuggestion.title,
+    })
+    const second = makeRun({
+      ...first, id: 'run-hero-2', task: secondSuggestion.task, updatedAt: 4_000,
+    })
+    const runs = new Map([[first.id, first]])
+    const decisions: string[] = []
+    let suggestions = [
+      makeSuggestion({ status: 'started', runId: first.id }),
+      secondSuggestion,
+    ]
+    const sessionStatus = () => ({ runs: [...runs.values()].map(summarizeRun), suggestions })
+    const store = new WorkflowClientStore({
+      client: createFakeClient({
+        state: async () => makeState(sessionStatus()),
+        sessionStatus: async () => sessionStatus(),
+        run: async id => structuredClone(runs.get(id)!),
+        startSuggestion: async () => {
+          const started: WorkflowSuggestion = { ...secondSuggestion, status: 'started', runId: second.id }
+          suggestions = [suggestions[0]!, started]
+          runs.set(second.id, second)
+          return { run: second, suggestion: started }
+        },
+        action: async (method, submitted) => {
+          expect(method).toBe('input')
+          expect(submitted.revision).toBe(runs.get(submitted.id)?.revision)
+          decisions.push(submitted.id)
+          const finished = {
+            ...submitted, status: 'completed' as const, revision: submitted.revision + 1,
+            updatedAt: submitted.updatedAt + 1_000,
+          }
+          runs.set(finished.id, finished)
+          return finished
+        },
+      }),
+      createEventSource: () => null,
+    })
+
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    const picker = () => container.querySelector<HTMLSelectElement>('[aria-label="' + zh.selectDockRun + '"]')
+    const visibleRun = () => container.querySelector('[data-superdsh-wf-card="run"]')
+    const pickRun = (id: string) => act(async () => {
+      picker()!.value = id
+      picker()!.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    const submitDecision = () => act(async () => {
+      const form = visibleRun()!.querySelector('form.sdshWfDecisionCompact')
+      expect(form).not.toBeNull()
+      form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    })
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    try {
+      await act(async () => { root.render(dockElement(store, sessionId)) })
+      expect(visibleRun()?.getAttribute('data-run-id')).toBe(first.id)
+      expect(picker()).toBeNull()
+
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[data-suggestion-id="sug-hero-2"] button[data-variant="primary"]')!.click()
+      })
+      expect(Array.from(picker()!.options, option => option.value)).toEqual([second.id, first.id])
+      expect(picker()!.options[0]?.textContent).toContain(second.task)
+      expect(picker()!.options[1]?.textContent).toContain(first.task)
+      expect(container.querySelectorAll('[data-superdsh-wf-card="run"]')).toHaveLength(1)
+
+      await pickRun(first.id)
+      expect(visibleRun()?.getAttribute('data-run-id')).toBe(first.id)
+      await submitDecision()
+      expect(visibleRun()?.getAttribute('data-state')).toBe('completed')
+      expect(picker()?.value).toBe(first.id)
+
+      await pickRun(second.id)
+      expect(visibleRun()?.getAttribute('data-state')).toBe('waiting_input')
+      await submitDecision()
+      expect(decisions).toEqual([first.id, second.id])
+      expect(visibleRun()?.getAttribute('data-state')).toBe('completed')
+      expect(Array.from(picker()!.options, option => option.value)).toContain(first.id)
+
+      await act(async () => { store.registerInlineRun(second.id) })
+      expect(picker()).toBeNull()
+      expect(visibleRun()?.getAttribute('data-run-id')).toBe(first.id)
+      expect(visibleRun()?.getAttribute('data-state')).toBe('completed')
+    } finally {
+      await act(async () => { root.unmount() })
+      store.dispose()
+      vi.unstubAllGlobals()
+    }
+  })
+
 })

@@ -166,7 +166,8 @@ const CSS = `
 .sdshWfChatCard select,
 .sdshWfChatCard input:not([type=checkbox]),
 .sdshWfChatCard textarea,
-.sdshWfDockWrap button {
+.sdshWfDockWrap button,
+.sdshWfDockRunSelect {
   font: inherit;
   font-size: 12px;
   line-height: 16px;
@@ -517,6 +518,13 @@ const CSS = `
   gap: 8px;
   margin-bottom: 8px;
   min-width: 0;
+}
+.sdshWfDockRunSelect {
+  justify-self: start;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--dsw-alias-label-primary);
+  text-overflow: ellipsis;
 }
 .sdshWfDockBar {
   display: flex;
