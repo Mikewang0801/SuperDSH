@@ -63,11 +63,12 @@ async function request<T>(path: string, signal?: AbortSignal, body?: unknown): P
       body: JSON.stringify(body),
     }),
   })
-  const data = await response.json().catch(() => undefined)
+  const data: unknown = await response.json().catch(() => undefined)
   if (!response.ok) {
+    const record = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : undefined
     throw new Error(
-      typeof data?.code === 'string' ? data.code : `HTTP ${response.status}`,
-      { cause: typeof data?.message === 'string' ? data.message : undefined },
+      typeof record?.code === 'string' ? record.code : `HTTP ${response.status}`,
+      { cause: typeof record?.message === 'string' ? record.message : undefined },
     )
   }
   return data as T

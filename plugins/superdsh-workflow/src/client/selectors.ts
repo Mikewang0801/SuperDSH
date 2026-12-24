@@ -175,16 +175,23 @@ export function selectTurnTailItems(
 /**
  * Select dock content above the composer:
  * - Active run compact status bar (always helpful when scrolled down).
- * - Unanchored pending suggestion fallback ONLY when it has neither `turn` nor `commandId`.
+ * - Pending suggestion fallback when no inline `commandview` / `turnTail` card is currently
+ *   mounted for it (e.g. blank Hero sessions or unanchored suggestions). Once an inline card
+ *   mounts and registers in `mountedSuggestionIds`, the dock automatically yields with zero duplication.
  */
 export function selectDockState(
-  snapshot: Pick<WorkflowClientSnapshot, 'runsBySession' | 'suggestionsBySession'>,
+  snapshot: Pick<WorkflowClientSnapshot, 'runsBySession' | 'suggestionsBySession'> & {
+    readonly mountedSuggestionIds?: ReadonlySet<string>
+  },
   sessionId: string,
 ): DockSelection {
   const activeRun = (snapshot.runsBySession[sessionId] ?? []).find(run => isActiveRunStatus(run.status))
-  const unanchoredSuggestion = (snapshot.suggestionsBySession[sessionId] ?? []).find(
-    item => item.status === 'pending' && item.commandId === undefined && item.turn === undefined,
-  )
+  const mounted = snapshot.mountedSuggestionIds
+  const unanchoredSuggestion = (snapshot.suggestionsBySession[sessionId] ?? []).find((item) => {
+    if (item.status !== 'pending') return false
+    if (mounted !== undefined) return !mounted.has(item.id)
+    return item.commandId === undefined && item.turn === undefined
+  })
   return { activeRun, unanchoredSuggestion }
 }
 

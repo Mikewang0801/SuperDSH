@@ -22,7 +22,7 @@ import {
   selectTurnTailItems,
 } from '../src/client/selectors.ts'
 import { summarizeRun, WorkflowClientStore } from '../src/client/store.ts'
-import type { EventSourceLike } from '../src/client/store.ts'
+import type { EventSourceLike, MessageEventLike } from '../src/client/store.ts'
 
 const tZh = (key: keyof typeof zh) => zh[key]
 const tEn = (key: keyof typeof en) => en[key]
@@ -89,20 +89,20 @@ function makeState(overrides: Partial<WorkflowStatePayload> = {}): WorkflowState
 }
 
 class FakeEventSource implements EventSourceLike {
-  onopen: ((event: Event) => void) | null = null
-  onmessage: ((event: MessageEvent<string>) => void) | null = null
-  onerror: ((event: Event) => void) | null = null
-  readonly listeners = new Map<string, Set<(event: MessageEvent<string>) => void>>()
+  onopen: ((event: unknown) => void) | null = null
+  onmessage: ((event: MessageEventLike) => void) | null = null
+  onerror: ((event: unknown) => void) | null = null
+  readonly listeners = new Map<string, Set<(event: MessageEventLike) => void>>()
   closed = false
 
-  addEventListener(type: string, listener: (event: MessageEvent<string>) => void): void {
+  addEventListener(type: string, listener: (event: MessageEventLike) => void): void {
     const set = this.listeners.get(type) ?? new Set()
     set.add(listener)
     this.listeners.set(type, set)
   }
 
   emitNamed(type: string, payload: unknown): void {
-    const event = { data: JSON.stringify(payload) } as MessageEvent<string>
+    const event: MessageEventLike = { data: JSON.stringify(payload) }
     for (const listener of this.listeners.get(type) ?? []) listener(event)
   }
 
@@ -982,5 +982,49 @@ test('coalesced stale follow-up fetch does not loop infinitely if server repeate
 
   uRun()
   uSess()
+  store.dispose()
+})
+
+test('blank Hero session renders /workflow run pending suggestion in dock fallback and yields with zero duplicates when commandview mounts', async () => {
+  const heroSuggestion = makeSuggestion({
+    id: 'sug-hero-cmd',
+    sessionId: 'sess-hero',
+    commandId: 'cmd-hero-1',
+    turn: 0,
+    source: 'slash_command',
+    status: 'pending',
+  })
+
+  const store = new WorkflowClientStore({
+    client: createFakeClient({
+      state: async () => makeState({ suggestions: [heroSuggestion] }),
+      sessionStatus: async () => ({ runs: [], suggestions: [heroSuggestion] }),
+    }),
+    createEventSource: () => null,
+    pollIntervalMs: 60_000,
+  })
+
+  await store.refreshState()
+
+  // Blank Hero: commandview is NOT mounted -> mountedSuggestionIds is empty -> dock shows pending card
+  assert.equal(store.getSnapshot().mountedSuggestionIds.has('sug-hero-cmd'), false)
+  assert.equal(selectDockState(store.getSnapshot(), 'sess-hero').unanchoredSuggestion?.id, 'sug-hero-cmd')
+
+  // User exits blank Hero and commandview mounts -> registers inline card -> dock immediately yields (0 duplicates)
+  const unreg1 = store.registerInlineSuggestion('sug-hero-cmd')
+  const unreg2 = store.registerInlineSuggestion('sug-hero-cmd')
+  assert.equal(store.getSnapshot().mountedSuggestionIds.has('sug-hero-cmd'), true)
+  assert.equal(selectDockState(store.getSnapshot(), 'sess-hero').unanchoredSuggestion, undefined)
+
+  // Ref-counted cleanup: removing one mount keeps inline flag active until last mount unmounts
+  unreg1()
+  assert.equal(store.getSnapshot().mountedSuggestionIds.has('sug-hero-cmd'), true)
+  assert.equal(selectDockState(store.getSnapshot(), 'sess-hero').unanchoredSuggestion, undefined)
+
+  // Last inline mount unmounts -> dock cleanly resumes fallback while still pending
+  unreg2()
+  assert.equal(store.getSnapshot().mountedSuggestionIds.has('sug-hero-cmd'), false)
+  assert.equal(selectDockState(store.getSnapshot(), 'sess-hero').unanchoredSuggestion?.id, 'sug-hero-cmd')
+
   store.dispose()
 })

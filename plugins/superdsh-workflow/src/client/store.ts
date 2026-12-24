@@ -49,6 +49,7 @@ export interface WorkflowClientSnapshot {
   readonly runsById: Readonly<Record<string, WorkflowRun>>
   readonly runsBySession: Readonly<Record<string, readonly RunSummary[]>>
   readonly suggestionsBySession: Readonly<Record<string, readonly WorkflowSuggestion[]>>
+  readonly mountedSuggestionIds: ReadonlySet<string>
   readonly activeCount: number
   readonly attentionCount: number
   readonly focusedRunId: string | null
@@ -56,12 +57,16 @@ export interface WorkflowClientSnapshot {
   readonly startingDraft: StartingDraft | null
 }
 
+export interface MessageEventLike {
+  readonly data: string
+}
+
 export interface EventSourceLike {
-  onopen: ((event: Event) => void) | null
-  onmessage: ((event: MessageEvent<string>) => void) | null
-  onerror: ((event: Event) => void) | null
-  addEventListener(type: string, listener: (event: MessageEvent<string>) => void): void
-  removeEventListener?(type: string, listener: (event: MessageEvent<string>) => void): void
+  onopen: ((event: unknown) => void) | null
+  onmessage: ((event: MessageEventLike) => void) | null
+  onerror: ((event: unknown) => void) | null
+  addEventListener(type: string, listener: (event: MessageEventLike) => void): void
+  removeEventListener?(type: string, listener: (event: MessageEventLike) => void): void
   close(): void
 }
 
@@ -72,6 +77,8 @@ export interface WorkflowClientStoreOptions {
   readonly reconnectDelaysMs?: readonly number[]
 }
 
+const EMPTY_MOUNTED_SUGGESTIONS: ReadonlySet<string> = new Set()
+
 const INITIAL_SNAPSHOT: WorkflowClientSnapshot = {
   status: 'idle',
   error: null,
@@ -79,6 +86,7 @@ const INITIAL_SNAPSHOT: WorkflowClientSnapshot = {
   runsById: {},
   runsBySession: {},
   suggestionsBySession: {},
+  mountedSuggestionIds: EMPTY_MOUNTED_SUGGESTIONS,
   activeCount: 0,
   attentionCount: 0,
   focusedRunId: null,
@@ -290,8 +298,11 @@ function parseWorkflowEvent(raw: string): WorkflowEvent | undefined {
 }
 
 function defaultEventSource(url: string): EventSourceLike | null {
-  if (typeof EventSource === 'undefined') return null
-  return new EventSource(url, { withCredentials: true }) as unknown as EventSourceLike
+  const ctor = (globalThis as {
+    EventSource?: new (sourceUrl: string, init?: { withCredentials?: boolean }) => EventSourceLike
+  }).EventSource
+  if (typeof ctor !== 'function') return null
+  return new ctor(url, { withCredentials: true })
 }
 
 export class WorkflowClientStore {
@@ -306,6 +317,7 @@ export class WorkflowClientStore {
   private readonly runGenerations = new Map<string, number>()
   private readonly pendingRunRefetch = new Set<string>()
   private readonly lastStaleRefetchSignature = new Map<string, string>()
+  private readonly inlineSuggestions = new Map<string, number>()
   private readonly sessionWatchers = new Map<string, number>()
   private readonly sessionControllers = new Map<string, AbortController>()
   private readonly sessionGenerations = new Map<string, number>()
@@ -532,7 +544,7 @@ export class WorkflowClientStore {
     const source = this.createEventSource(WORKFLOW_EVENTS_URL)
     if (!source) return
     this.eventSource = source
-    const onWorkflowEvent = (event: MessageEvent<string>) => {
+    const onWorkflowEvent = (event: MessageEventLike) => {
       this.handleEvent(event.data)
     }
     source.onopen = () => {
@@ -709,6 +721,38 @@ export class WorkflowClientStore {
         this.runWatchers.set(runId, current - 1)
       }
       this.syncFallbackPoll()
+    }
+  }
+
+  /**
+   * Track inline suggestion cards currently mounted inside the transcript (`commandview` / `turnTail`).
+   * While a pending suggestion is NOT mounted inline (for example in a blank Hero session),
+   * `WorkflowSessionDock` safely renders a fallback card; once mounted inline, the dock yields
+   * automatically so the card is never duplicated.
+   */
+  registerInlineSuggestion(suggestionId: string): () => void {
+    if (this.disposed || !suggestionId) return () => {}
+    const count = this.inlineSuggestions.get(suggestionId) ?? 0
+    this.inlineSuggestions.set(suggestionId, count + 1)
+    if (count === 0) {
+      this.emit({ mountedSuggestionIds: new Set(this.inlineSuggestions.keys()) })
+    }
+    let active = true
+    return () => {
+      if (!active) return
+      active = false
+      const current = this.inlineSuggestions.get(suggestionId)
+      if (current === undefined) return
+      if (current <= 1) {
+        this.inlineSuggestions.delete(suggestionId)
+        this.emit({
+          mountedSuggestionIds: this.inlineSuggestions.size === 0
+            ? EMPTY_MOUNTED_SUGGESTIONS
+            : new Set(this.inlineSuggestions.keys()),
+        })
+      } else {
+        this.inlineSuggestions.set(suggestionId, current - 1)
+      }
     }
   }
 
@@ -940,6 +984,7 @@ export class WorkflowClientStore {
     this.sessionOverlays.clear()
     this.pendingRunRefetch.clear()
     this.lastStaleRefetchSignature.clear()
+    this.inlineSuggestions.clear()
     this.listeners.clear()
   }
 }

@@ -140,7 +140,7 @@ const CSS = `
 .sdshWfChatStack {
   display: grid;
   gap: 8px;
-  margin-block: 6px;
+  margin-block: 6px 12px;
   min-width: 0;
 }
 .sdshWfChatCard {
@@ -310,8 +310,19 @@ const CSS = `
   align-items: center;
   gap: 4px;
   overflow-x: auto;
-  padding: 2px 0;
+  padding: 2px 0 4px;
   scrollbar-width: thin;
+  scrollbar-color: var(--dsw-alias-border-l3) transparent;
+}
+.sdshWfStepper::-webkit-scrollbar {
+  height: 4px;
+}
+.sdshWfStepper::-webkit-scrollbar-track {
+  background: transparent;
+}
+.sdshWfStepper::-webkit-scrollbar-thumb {
+  background: var(--dsw-alias-border-l3);
+  border-radius: 999px;
 }
 .sdshWfStepperItem {
   display: inline-flex;
@@ -605,6 +616,8 @@ ${ROOT} small, ${ROOT} .sdshWfMuted {
 
 /* 48px Single-line Topbar */
 ${ROOT} .sdshWfTopbar {
+  position: relative;
+  z-index: 30;
   flex: none;
   height: 48px;
   padding: 0 20px;
@@ -728,6 +741,8 @@ ${ROOT} .sdshWfProbeRow {
 
 /* Main scrolling body */
 ${ROOT} .sdshWfBody {
+  position: relative;
+  z-index: 1;
   flex: 1 1 auto;
   overflow: auto;
   padding: 16px 20px 24px;
@@ -874,6 +889,10 @@ ${ROOT} .sdshWfTemplateName {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+${ROOT} .sdshWfTemplateItem small {
+  white-space: nowrap;
+  flex: none;
 }
 
 /* Vertical Denoised DAG Canvas */
@@ -1027,11 +1046,16 @@ ${ROOT} .sdshWfNode[aria-pressed='true'] {
 ${ROOT} .sdshWfNode[aria-current='step'] {
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 7%, var(--dsw-alias-bg-layer-1));
 }
-${ROOT} .sdshWfNodeTop,
-${ROOT} .sdshWfNodeSub {
+${ROOT} .sdshWfNodeTop {
   display: flex;
   align-items: center;
   gap: 7px;
+  min-width: 0;
+}
+${ROOT} .sdshWfNodeSub {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
 }
 ${ROOT} .sdshWfNodeIndex {
@@ -1059,6 +1083,10 @@ ${ROOT} .sdshWfNodeSubtitle {
 }
 ${ROOT} .sdshWfNodeStateTag {
   flex: none;
+  max-width: 44%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 10.5px;
   color: var(--dsw-alias-label-tertiary);
 }

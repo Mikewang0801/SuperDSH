@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -70,6 +70,7 @@ export function WorkflowChatCard({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<WorkflowClientError | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
+  const decisionBoxRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!boundRunId) return
@@ -84,6 +85,14 @@ export function WorkflowChatCard({
     const timer = setInterval(() => { setNowMs(Date.now()) }, 1000)
     return () => { clearInterval(timer) }
   }, [effectiveStatus])
+
+  const decisionKey = cardState.canRenderDecisionForm && liveRun
+    ? `${liveRun.id}:${liveRun.stepId}:${liveRun.status}:${liveRun.revision}`
+    : ''
+  useEffect(() => {
+    if (!decisionKey) return
+    decisionBoxRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+  }, [decisionKey])
 
   const runAction = async (work: () => Promise<unknown>) => {
     if (busy) return
@@ -126,7 +135,9 @@ export function WorkflowChatCard({
           <div className="sdshWfChatTitleGroup">
             <span className="sdshWfChatDot" data-state={status} aria-hidden="true" />
             <strong className="sdshWfChatTitle" title={title}>{title}</strong>
-            {templateName && <span className="sdshWfChatPill">{templateName}</span>}
+            {templateName && templateName.trim() !== title.trim() && (
+              <span className="sdshWfChatPill">{templateName}</span>
+            )}
             <span className="sdshWfChatMeta">
               {t(status)} · {Math.min(stepIdx + 1, totalSteps)}/{totalSteps} · {formatElapsed(activeEnd - activeStart)}
             </span>
@@ -213,7 +224,7 @@ export function WorkflowChatCard({
         )}
 
         {cardState.canRenderDecisionForm && liveRun && currentStep && snapshot.state && (
-          <div className="sdshWfChatDecisionBox">
+          <div className="sdshWfChatDecisionBox" ref={decisionBoxRef}>
             <div className="sdshWfChatDecisionHead">
               <span className="sdshWfChatPill" data-tone="warn">{t('actionRequired')}</span>
               <span>{currentStep.title} — {t(liveRun.status)}</span>
@@ -287,7 +298,9 @@ export function WorkflowChatCard({
         <div className="sdshWfChatTitleGroup">
           <span className="sdshWfChatIcon"><WorkflowMiniGlyph /></span>
           <strong className="sdshWfChatTitle" title={suggestion.title}>{suggestion.title}</strong>
-          <span className="sdshWfChatPill">{suggestion.templateName}</span>
+          {suggestion.templateName.trim() !== suggestion.title.trim() && (
+            <span className="sdshWfChatPill">{suggestion.templateName}</span>
+          )}
           <span className="sdshWfChatPill" data-tone="warn">{t('suggestionTag')}</span>
         </div>
         <select
@@ -359,6 +372,39 @@ export function WorkflowChatCard({
   )
 }
 
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
+
+function InlineSuggestionCard({
+  suggestion,
+  store,
+  snapshot,
+  t,
+  openChildSession,
+  focusRunInCanvas,
+}: {
+  readonly suggestion: WorkflowSuggestion
+  readonly store: WorkflowClientStore
+  readonly snapshot: WorkflowClientSnapshot
+  readonly t: Translate
+  readonly openChildSession: (childSessionId: string, parentSessionId?: string) => boolean
+  readonly focusRunInCanvas: (runId: string) => void
+}) {
+  useIsomorphicLayoutEffect(
+    () => store.registerInlineSuggestion(suggestion.id),
+    [suggestion.id, store],
+  )
+  return (
+    <WorkflowChatCard
+      suggestion={suggestion}
+      store={store}
+      snapshot={snapshot}
+      t={t}
+      openChildSession={openChildSession}
+      focusRunInCanvas={focusRunInCanvas}
+    />
+  )
+}
+
 export function WorkflowTurnTailCard({
   turn,
   sessionId,
@@ -375,7 +421,7 @@ export function WorkflowTurnTailCard({
   return (
     <div className="sdshWfChatStack">
       {suggestions.map(suggestion => (
-        <WorkflowChatCard
+        <InlineSuggestionCard
           key={suggestion.id}
           suggestion={suggestion}
           store={store}
@@ -422,7 +468,7 @@ export function WorkflowCommandView({
         {text && !suggestion && <span className="sdshWfCmdText">{text}</span>}
       </div>
       {suggestion && (
-        <WorkflowChatCard
+        <InlineSuggestionCard
           suggestion={suggestion}
           store={store}
           snapshot={snapshot}
