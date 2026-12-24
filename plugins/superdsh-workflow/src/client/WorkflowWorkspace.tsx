@@ -181,6 +181,10 @@ export function WorkflowWorkspace({
 
   const showNewRunForm = activeTab === 'runs' && startingDraft === null && (creatingRun || (!displayedRun && !effectiveRunId))
 
+  useEffect(() => {
+    if (showNewRunForm) void store.refreshState()
+  }, [showNewRunForm, store])
+
   const handleStartNewRun = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!baseTemplate || !workspace || !task.trim() || busy || startingDraft !== null) return

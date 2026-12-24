@@ -8,7 +8,7 @@ The owner-local `POST /api/superdsh-workflow/templates/save` endpoint validates 
 
 Chat suggestions require explicit approval and the template version shown on the card. If the template changes or the card predates version tracking, request a fresh suggestion. The persisted run records the approval, so retrying the request or restarting the Host cannot launch the card twice.
 
-Workspace runs bind their summary conversation after the Host restores it and attaches it to the workspace. The plugin rolls back a partially created summary if binding or the run write fails. A terminal run sends at most one completion notice to its conversation. Delivery waits outside workflow execution, retries bounded failures, and resumes on Host restart when the run has no delivery stamp.
+The new-run form refreshes the registered workspace list when it opens. Workspace runs bind their summary conversation after the Host restores it and attaches it to the workspace. The plugin rolls back a partially created summary if binding or the run write fails. A terminal run sends at most one completion notice to its conversation. Delivery waits outside workflow execution, retries bounded failures, and resumes on Host restart when the run has no delivery stamp.
 
 The owner-local event stream supports up to 16 concurrent connections and closes them when the plugin unloads.
 
