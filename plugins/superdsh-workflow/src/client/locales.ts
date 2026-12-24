@@ -1,3 +1,5 @@
+import type { ExecutionMode } from '../types.ts'
+
 export const en = {
   nav: 'Workflows', title: 'Workflow workspace', preview: 'Simulated preview. No CLI is launched and no project files are changed.',
   template: 'Template', history: 'Run history', newRun: 'New run', task: 'Task', workspace: 'Workspace', start: 'Start preview',
@@ -201,6 +203,10 @@ export const zh: Record<WorkflowLocaleKey, string> = {
 }
 
 export type Translate = (key: WorkflowLocaleKey) => string
+
+export function formatRunModeSummary(mode: ExecutionMode, t: Translate): string {
+  return mode === 'simulated' ? t('preview') : `${t('provider')} — ${t('providerWarning')}`
+}
 
 export function errorLabel(code: string, t: Translate): string {
   switch (code) {

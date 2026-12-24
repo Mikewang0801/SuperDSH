@@ -110,7 +110,7 @@ ${ROOT} .sdshWfEdge[data-active='true'] path {
   opacity: 1;
 }
 ${ROOT} .sdshWfEdgePill rect {
-  fill: var(--dsw-alias-bg-module-platform);
+  fill: var(--dsw-alias-bg-layer-1);
   stroke: var(--dsw-alias-border-l3);
   stroke-width: 1;
 }

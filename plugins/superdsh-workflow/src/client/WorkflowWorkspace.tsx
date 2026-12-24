@@ -5,7 +5,7 @@ import type { ExecutionMode, RunnerId, WorkflowRun, WorkflowStatePayload, Workfl
 import { serializeWorkflowYaml } from '../yaml.ts'
 import { api } from './api.ts'
 import { DagCanvas } from './DagCanvas.tsx'
-import { errorLabel } from './locales.ts'
+import { errorLabel, formatRunModeSummary } from './locales.ts'
 import type { Translate } from './locales.ts'
 import { StepEditor } from './StepEditor.tsx'
 
@@ -574,7 +574,7 @@ export function WorkflowWorkspace({ t, openChildSession }: PropsRuntime<'main'> 
                   {run && currentStep && (
                     <div className="sdshWfRunStatus">
                       <strong role="status">{currentStep.title} — {t(run.status)}</strong>
-                      <small>{t(run.executionMode)}: {modeWarning}</small>
+                      <small>{formatRunModeSummary(run.executionMode, t)}</small>
                       {run.status === 'running' && (
                         <div className="sdshWfLiveStrip">
                           <span className="sdshWfChip" data-tone="running">

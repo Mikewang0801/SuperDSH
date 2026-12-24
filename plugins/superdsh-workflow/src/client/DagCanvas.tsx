@@ -1,74 +1,7 @@
 import { useId, useRef, useState } from 'react'
-import { COMPLETE, edgeKey } from '../types.ts'
-import type { StepTransition, WorkflowOrchestratorRoles, WorkflowRun, WorkflowStepDef, WorkflowTemplate } from '../types.ts'
+import { computeDagLayout, FINISH_HALF_W, H, PILL_H, TOP, W, X } from './dag-layout.ts'
+import type { WorkflowOrchestratorRoles, WorkflowRun, WorkflowStepDef, WorkflowTemplate } from '../types.ts'
 import type { Translate } from './locales.ts'
-
-const X = 28
-const W = 284
-const H = 90
-const GAP = 56
-const TOP = 24
-const BOTTOM = 52
-const LANE_START = X + W + 38
-const LANE_STRIDE = 46
-const CORNER_R = 8
-const RIGHT_PAD = 64
-const INTERVAL_PAD = 14
-const FINISH_HALF_W = 56
-
-interface RawEdge {
-  readonly key: string
-  readonly step: WorkflowStepDef
-  readonly edge: StepTransition
-  readonly sourceIndex: number
-  readonly targetIndex: number
-  readonly targetIsComplete: boolean
-  readonly adjacent: boolean
-}
-
-interface RoutedEdge extends RawEdge {
-  readonly fromX: number
-  readonly fromY: number
-  readonly toX: number
-  readonly toY: number
-  readonly laneIndex: number
-  readonly laneX: number
-  readonly midY: number
-  readonly path: string
-  readonly labelText: string
-  readonly pillWidth: number
-  readonly usedRetries: number
-  readonly limitReached: boolean
-}
-
-function distributeAnchors(count: number, start: number, end: number): number[] {
-  if (count <= 0) return []
-  if (count === 1) return [(start + end) / 2]
-  const step = (end - start) / (count - 1)
-  return Array.from({ length: count }, (_, index) => start + index * step)
-}
-
-function roundedOrthogonalPath(
-  fromX: number,
-  fromY: number,
-  toX: number,
-  toY: number,
-  laneX: number,
-): string {
-  const dy = toY - fromY
-  const absDy = Math.abs(dy)
-  if (absDy < 1) return `M${fromX},${fromY} H${toX}`
-  const r = Math.max(0, Math.min(CORNER_R, (laneX - fromX) / 2, (laneX - toX) / 2, absDy / 2))
-  const sign = dy > 0 ? 1 : -1
-  return [
-    `M${fromX},${fromY}`,
-    `H${laneX - r}`,
-    `Q${laneX},${fromY} ${laneX},${fromY + sign * r}`,
-    `V${toY - sign * r}`,
-    `Q${laneX},${toY} ${laneX - r},${toY}`,
-    `H${toX}`,
-  ].join(' ')
-}
 
 function resolveOrchestratorRoleText(
   step: WorkflowStepDef,
@@ -100,120 +33,7 @@ export function DagCanvas({ template, run, orchestratorRoles, selected, onSelect
   const returnMarker = `${markerPrefix}-ret`
   const warnMarker = `${markerPrefix}-warn`
 
-  const indexById = new Map(template.steps.map((step, index) => [step.id, index]))
-  const positions = new Map(template.steps.map((step, index) => [step.id, TOP + index * (H + GAP)]))
-  const endY = TOP + template.steps.length * (H + GAP)
-  const finishCenterY = endY + 18
-
-  const rawEdges: RawEdge[] = template.steps.flatMap((step, sourceIndex) =>
-    step.transitions.map((edge) => {
-      const targetIsComplete = edge.targetStepId === COMPLETE
-      const targetIndex = targetIsComplete ? template.steps.length : (indexById.get(edge.targetStepId) ?? sourceIndex)
-      const adjacent = !edge.isReturn && (
-        (targetIsComplete && sourceIndex === template.steps.length - 1)
-        || (!targetIsComplete && targetIndex === sourceIndex + 1)
-      )
-      return {
-        key: edgeKey(step.id, edge),
-        step,
-        edge,
-        sourceIndex,
-        targetIndex,
-        targetIsComplete,
-        adjacent,
-      }
-    }),
-  )
-
-  const adjacentEdges = rawEdges.filter(item => item.adjacent)
-  const sideRaw = rawEdges.filter(item => !item.adjacent)
-
-  // Group outgoing and incoming anchor slots on the right edge so edges never share an attachment point.
-  const outByStep = new Map<string, RawEdge[]>()
-  const inByTarget = new Map<string, RawEdge[]>()
-  for (const item of sideRaw) {
-    const outList = outByStep.get(item.step.id) ?? []
-    outList.push(item)
-    outByStep.set(item.step.id, outList)
-    const inList = inByTarget.get(item.edge.targetStepId) ?? []
-    inList.push(item)
-    inByTarget.set(item.edge.targetStepId, inList)
-  }
-
-  const fromAnchor = new Map<string, number>()
-  for (const [stepId, list] of outByStep) {
-    const baseY = positions.get(stepId) ?? TOP
-    const sorted = [...list].sort((a, b) => a.targetIndex - b.targetIndex)
-    const ys = distributeAnchors(sorted.length, baseY + H * 0.56, baseY + H * 0.84)
-    sorted.forEach((item, idx) => { fromAnchor.set(item.key, ys[idx]!) })
-  }
-
-  const toAnchor = new Map<string, number>()
-  for (const [targetId, list] of inByTarget) {
-    if (targetId === COMPLETE) {
-      list.forEach((item) => { toAnchor.set(item.key, finishCenterY) })
-      continue
-    }
-    const baseY = positions.get(targetId) ?? TOP
-    const sorted = [...list].sort((a, b) => a.sourceIndex - b.sourceIndex)
-    const ys = distributeAnchors(sorted.length, baseY + H * 0.16, baseY + H * 0.44)
-    sorted.forEach((item, idx) => { toAnchor.set(item.key, ys[idx]!) })
-  }
-
-  // Greedy interval-graph lane assignment: shortest spans claim inner lanes; non-overlapping spans reuse lanes.
-  const orderedSide = [...sideRaw].sort((a, b) => {
-    const spanDiff = Math.abs(a.targetIndex - a.sourceIndex) - Math.abs(b.targetIndex - b.sourceIndex)
-    if (spanDiff !== 0) return spanDiff
-    const aMin = Math.min(fromAnchor.get(a.key)!, toAnchor.get(a.key)!)
-    const bMin = Math.min(fromAnchor.get(b.key)!, toAnchor.get(b.key)!)
-    return aMin - bMin
-  })
-
-  const lanes: Array<Array<[number, number]>> = []
-  const routedEdges: RoutedEdge[] = orderedSide.map((item) => {
-    const fromX = X + W
-    const fromY = fromAnchor.get(item.key)!
-    const toX = item.targetIsComplete ? X + W / 2 + FINISH_HALF_W + 4 : X + W + 4
-    const toY = toAnchor.get(item.key)!
-    const lo = Math.min(fromY, toY) - INTERVAL_PAD
-    const hi = Math.max(fromY, toY) + INTERVAL_PAD
-    let laneIndex = lanes.findIndex(intervals => intervals.every(([s, e]) => hi <= s || lo >= e))
-    if (laneIndex === -1) {
-      laneIndex = lanes.length
-      lanes.push([])
-    }
-    lanes[laneIndex]!.push([lo, hi])
-    const laneX = LANE_START + laneIndex * LANE_STRIDE
-    const usedRetries = run?.retries[item.key] ?? 0
-    const maxRetries = item.edge.maxRetries ?? 0
-    const labelText = item.edge.isReturn
-      ? `${usedRetries}/${maxRetries}`
-      : item.edge.outcome.length > 10
-        ? `${item.edge.outcome.slice(0, 9)}…`
-        : item.edge.outcome
-    const pillWidth = Math.max(36, labelText.length * 7 + 12)
-    return {
-      ...item,
-      fromX,
-      fromY,
-      toX,
-      toY,
-      laneIndex,
-      laneX,
-      midY: (fromY + toY) / 2,
-      path: roundedOrthogonalPath(fromX, fromY, toX, toY, laneX),
-      labelText,
-      pillWidth,
-      usedRetries,
-      limitReached: Boolean(item.edge.isReturn && maxRetries > 0 && usedRetries >= maxRetries),
-    }
-  })
-
-  const width = Math.max(
-    520,
-    lanes.length > 0 ? LANE_START + (lanes.length - 1) * LANE_STRIDE + RIGHT_PAD : X + W + 80,
-  )
-  const height = endY + BOTTOM
+  const { positions, endY, adjacentEdges, routedEdges, width, height } = computeDagLayout(template, run)
 
   const fitZoom = () => {
     const available = (viewport.current?.clientWidth ?? width) - 16
@@ -309,17 +129,16 @@ export function DagCanvas({ template, run, orchestratorRoles, selected, onSelect
                       ? 'return'
                       : 'forward'
                 const isSelected = selected === item.step.id || selected === item.edge.targetStepId
-                const pillH = 18
                 return (
                   <g key={item.key} className="sdshWfEdgePill" data-kind={tone} data-active={isSelected ? 'true' : undefined}>
                     <rect
                       x={item.laneX - item.pillWidth / 2}
-                      y={item.midY - pillH / 2}
+                      y={item.labelY - PILL_H / 2}
                       width={item.pillWidth}
-                      height={pillH}
+                      height={PILL_H}
                       rx={9}
                     />
-                    <text x={item.laneX} y={item.midY + 3.5} textAnchor="middle">{item.labelText}</text>
+                    <text x={item.laneX} y={item.labelY + 3.5} textAnchor="middle">{item.labelText}</text>
                   </g>
                 )
               })}

@@ -16,6 +16,8 @@ import { WorkflowStore } from '../src/store.ts'
 import { BUILTIN_TEMPLATES } from '../src/templates.ts'
 import type { StepExecutor, StepSelection, WorkflowRun, WorkflowRunStatus } from '../src/types.ts'
 import { parseWorkflowDocument, serializeWorkflowYaml, validateWorkflowTemplate } from '../src/yaml.ts'
+import { computeDagLayout, PILL_H } from '../src/client/dag-layout.ts'
+import { en, formatRunModeSummary, zh } from '../src/client/locales.ts'
 
 const pass = '```superdsh-step-report\n{"outcome":"pass","summary":"Test result"}\n```'
 const fix = 'bugfix-cross-review'
@@ -278,4 +280,40 @@ test('step timeout fails closed even when an injected test executor ignores canc
   const failed = await wait(engine, await pick(engine, await start(engine, cwd, 'timeout-case')), 'failed')
   assert.equal(failed.error, 'step_timeout')
   assert.equal(failed.turns[0]?.error, 'step_timeout')
+})
+test('formatRunModeSummary avoids duplicate simulated prefix in zh and en', () => {
+  const tZh = (key: keyof typeof zh) => zh[key]
+  const tEn = (key: keyof typeof en) => en[key]
+  assert.equal(formatRunModeSummary('simulated', tZh), zh.preview)
+  assert.ok(!formatRunModeSummary('simulated', tZh).startsWith('模拟预览：模拟预览'))
+  assert.equal(formatRunModeSummary('simulated', tEn), en.preview)
+  assert.ok(!formatRunModeSummary('simulated', tEn).startsWith('Simulated preview: Simulated preview'))
+  assert.equal(formatRunModeSummary('provider', tZh), `${zh.provider} — ${zh.providerWarning}`)
+  assert.equal(formatRunModeSummary('provider', tEn), `${en.provider} — ${en.providerWarning}`)
+})
+test('computeDagLayout keeps pills inside bounds and clear of other pills and horizontal edge segments', () => {
+  for (const template of BUILTIN_TEMPLATES) {
+    const layout = computeDagLayout(template)
+    for (let i = 0; i < layout.routedEdges.length; i++) {
+      const a = layout.routedEdges[i]!
+      const aLeft = a.laneX - a.pillWidth / 2
+      const aRight = a.laneX + a.pillWidth / 2
+      const aTop = a.labelY - PILL_H / 2
+      const aBottom = a.labelY + PILL_H / 2
+      assert.ok(aLeft >= 0 && aRight <= layout.width && aTop >= 0 && aBottom <= layout.height, `${template.id}:${a.key} out of bounds`)
+      for (let j = 0; j < layout.routedEdges.length; j++) {
+        if (i === j) continue
+        const b = layout.routedEdges[j]!
+        const bLeft = b.laneX - b.pillWidth / 2
+        const bRight = b.laneX + b.pillWidth / 2
+        const bTop = b.labelY - PILL_H / 2
+        const bBottom = b.labelY + PILL_H / 2
+        const pillOverlap = aLeft < bRight && aRight > bLeft && aTop < bBottom && aBottom > bTop
+        assert.equal(pillOverlap, false, `${template.id}: pills overlap ${a.key} vs ${b.key}`)
+        const fromCrosses = b.laneX >= aLeft && Math.min(b.fromX, b.laneX) <= aRight && b.fromY >= aTop && b.fromY <= aBottom
+        const toCrosses = b.laneX >= aLeft && Math.min(b.toX, b.laneX) <= aRight && b.toY >= aTop && b.toY <= aBottom
+        assert.equal(fromCrosses || toCrosses, false, `${template.id}: pill ${a.key} crosses horizontal edge ${b.key}`)
+      }
+    }
+  }
 })
