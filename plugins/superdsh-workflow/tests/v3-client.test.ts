@@ -814,3 +814,173 @@ test('fallback polling stops once an unmounted session run completes even while 
   unsubSidebar()
   store.dispose()
 })
+
+test('delayed stale GET /run cannot roll back a fresher waiting_input summary, keeps old form paused, and coalesces a follow-up fetch', async () => {
+  const template = structuredClone(BUILTIN_TEMPLATES[0]!)
+  const reviewStepId = template.steps[0]!.id
+  const acceptStepId = template.steps.at(-1)!.id
+  const rev10 = makeRun({
+    id: 'run-ooo',
+    template,
+    sessionId: 'sess-ooo',
+    status: 'waiting_review',
+    stepId: reviewStepId,
+    revision: 10,
+    updatedAt: 5_000,
+  })
+  const rev11 = makeRun({
+    id: 'run-ooo',
+    template,
+    sessionId: 'sess-ooo',
+    status: 'waiting_input',
+    stepId: acceptStepId,
+    revision: 11,
+    updatedAt: 8_000,
+  })
+
+  let summarySource: WorkflowRun = rev10
+  let runCallIndex = 0
+  let releaseDelayedRev10!: (run: WorkflowRun) => void
+  let releaseFollowUpRev11!: (run: WorkflowRun) => void
+  const submittedRevisions: number[] = []
+
+  const store = new WorkflowClientStore({
+    client: createFakeClient({
+      state: async () => makeState({ runs: [summarizeRun(summarySource)] }),
+      sessionStatus: async () => ({ runs: [summarizeRun(summarySource)], suggestions: [] }),
+      run: async () => {
+        runCallIndex += 1
+        if (runCallIndex === 1) return structuredClone(rev10)
+        if (runCallIndex === 2) {
+          // Simulates server snapshotting rev 10 before commit, delayed in transit
+          return new Promise<WorkflowRun>((resolve) => { releaseDelayedRev10 = resolve })
+        }
+        return new Promise<WorkflowRun>((resolve) => { releaseFollowUpRev11 = resolve })
+      },
+      action: async (method, run) => {
+        assert.equal(method, 'input')
+        submittedRevisions.push(run.revision)
+        if (run.revision !== 11) throw new Error('stale_run_revision')
+        return { ...rev11, status: 'completed', revision: 12, updatedAt: 9_000 }
+      },
+    }),
+    createEventSource: () => null,
+    pollIntervalMs: 60_000,
+  })
+
+  // Step 1: initial visit caches waiting_review / rev 10, then user leaves
+  const uSess1 = store.watchSession('sess-ooo')
+  const uRun1 = store.watchRun('run-ooo')
+  await new Promise(resolve => setTimeout(resolve, 15))
+  assert.equal(runCallIndex, 1)
+  assert.equal(store.getSnapshot().runsById['run-ooo']?.revision, 10)
+  uRun1()
+  uSess1()
+
+  // Step 2: user re-subscribes; GET /run #2 captures rev 10 and is delayed in flight
+  const uRun2 = store.watchRun('run-ooo')
+  assert.equal(runCallIndex, 2)
+
+  // Step 3: server advances to waiting_input / rev 11, delivered via GET /state & GET /session/status
+  summarySource = rev11
+  const uSess2 = store.watchSession('sess-ooo')
+  await store.refreshState()
+  await new Promise(resolve => setTimeout(resolve, 15))
+
+  // Card shows waiting_input and pauses the stale waiting_review form while #2 is in flight
+  const beforeRelease = store.getSnapshot()
+  const summaryBefore = beforeRelease.runsBySession['sess-ooo']?.[0]
+  assert.equal(summaryBefore?.status, 'waiting_input')
+  assert.equal(summaryBefore?.revision, 11)
+  const pausedBefore = resolveChatRunCardState(beforeRelease.runsById['run-ooo'], summaryBefore)
+  assert.equal(pausedBefore.detailStale, true)
+  assert.equal(pausedBefore.status, 'waiting_input')
+  assert.equal(pausedBefore.canRenderDecisionForm, false)
+
+  // Step 4: delayed GET /run #2 arrives with stale rev 10 (no second state/SSE event!)
+  releaseDelayedRev10(structuredClone(rev10))
+  await new Promise(resolve => setTimeout(resolve, 15))
+
+  // Summary MUST NOT roll back to waiting_review, old form stays paused, and follow-up GET /run #3 is triggered
+  const afterStale = store.getSnapshot()
+  const summaryAfterStale = afterStale.runsBySession['sess-ooo']?.[0]
+  assert.equal(summaryAfterStale?.status, 'waiting_input')
+  assert.equal(summaryAfterStale?.revision, 11)
+  assert.equal(afterStale.state?.runs[0]?.status, 'waiting_input')
+  assert.equal(afterStale.state?.runs[0]?.revision, 11)
+  const pausedAfterStale = resolveChatRunCardState(afterStale.runsById['run-ooo'], summaryAfterStale)
+  assert.equal(pausedAfterStale.detailStale, true)
+  assert.equal(pausedAfterStale.status, 'waiting_input')
+  assert.equal(pausedAfterStale.canRenderDecisionForm, false)
+  assert.equal(runCallIndex, 3, 'stale in-flight detail must trigger a coalesced follow-up GET /run')
+
+  // Step 5: follow-up GET /run #3 resolves with rev 11; card enables waiting_input form and submits cleanly
+  releaseFollowUpRev11(structuredClone(rev11))
+  await new Promise(resolve => setTimeout(resolve, 15))
+
+  const afterFresh = store.getSnapshot()
+  const freshDetail = afterFresh.runsById['run-ooo']
+  assert.equal(freshDetail?.revision, 11)
+  assert.equal(freshDetail?.status, 'waiting_input')
+  const readyCard = resolveChatRunCardState(freshDetail, afterFresh.runsBySession['sess-ooo']?.[0])
+  assert.equal(readyCard.detailStale, false)
+  assert.equal(readyCard.canRenderDecisionForm, true)
+
+  const done = await store.performRunAction(freshDetail!, 'input', { outcome: 'pass' })
+  assert.deepEqual(submittedRevisions, [11])
+  assert.equal(done.status, 'completed')
+
+  uRun2()
+  uSess2()
+  store.dispose()
+})
+
+test('coalesced stale follow-up fetch does not loop infinitely if server repeatedly serves the same stale revision', async () => {
+  const template = structuredClone(BUILTIN_TEMPLATES[0]!)
+  const rev10 = makeRun({
+    id: 'run-loop-guard',
+    template,
+    sessionId: 'sess-loop',
+    status: 'waiting_review',
+    stepId: template.steps[0]!.id,
+    revision: 10,
+    updatedAt: 5_000,
+  })
+  const rev11Summary = summarizeRun(makeRun({
+    id: 'run-loop-guard',
+    template,
+    sessionId: 'sess-loop',
+    status: 'waiting_input',
+    stepId: template.steps.at(-1)!.id,
+    revision: 11,
+    updatedAt: 8_000,
+  }))
+
+  let runCalls = 0
+  const store = new WorkflowClientStore({
+    client: createFakeClient({
+      state: async () => makeState({ runs: [rev11Summary] }),
+      sessionStatus: async () => ({ runs: [rev11Summary], suggestions: [] }),
+      run: async () => {
+        runCalls += 1
+        return structuredClone(rev10)
+      },
+    }),
+    createEventSource: () => null,
+    pollIntervalMs: 60_000,
+  })
+
+  const uSess = store.watchSession('sess-loop')
+  const uRun = store.watchRun('run-loop-guard')
+  await new Promise(resolve => setTimeout(resolve, 50))
+
+  // Initial fetch + at most 1 coalesced follow-up for the same (rev11|rev10) signature
+  assert.ok(runCalls <= 2, `expected bounded follow-up fetches, got ${runCalls}`)
+  const snap = store.getSnapshot()
+  assert.equal(snap.runsBySession['sess-loop']?.[0]?.revision, 11)
+  assert.equal(resolveChatRunCardState(snap.runsById['run-loop-guard'], snap.runsBySession['sess-loop']?.[0]).canRenderDecisionForm, false)
+
+  uRun()
+  uSess()
+  store.dispose()
+})

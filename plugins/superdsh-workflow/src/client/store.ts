@@ -107,6 +107,7 @@ export function summarizeRun(run: WorkflowRun): RunSummary {
   const lastTurn = run.turns.at(-1)
   return {
     id: run.id,
+    revision: run.revision,
     status: run.status,
     createdAt: run.createdAt,
     updatedAt: run.updatedAt,
@@ -141,23 +142,38 @@ interface SessionOverlayEntry {
 }
 
 function shouldReplace(
-  existing: { readonly updatedAt: number },
-  incoming: { readonly updatedAt: number },
+  existing: { readonly revision?: number; readonly updatedAt: number },
+  incoming: { readonly revision?: number; readonly updatedAt: number },
   incomingNewerSource: boolean,
 ): boolean {
+  if (existing.revision !== undefined && incoming.revision !== undefined) {
+    if (incoming.revision > existing.revision) return true
+    if (incoming.revision < existing.revision) return false
+  }
   if (incoming.updatedAt > existing.updatedAt) return true
   if (incoming.updatedAt < existing.updatedAt) return false
   return incomingNewerSource
 }
 
 function isDetailBehindSummary(
-  detail: Pick<WorkflowRun, 'status' | 'stepId' | 'updatedAt'> | undefined,
-  summary: Pick<RunSummary, 'status' | 'stepId' | 'updatedAt'> | undefined,
+  detail: Pick<WorkflowRun, 'revision' | 'status' | 'stepId' | 'updatedAt'> | undefined,
+  summary: Pick<RunSummary, 'revision' | 'status' | 'stepId' | 'updatedAt'> | undefined,
 ): boolean {
   if (!detail || !summary) return false
+  if (summary.revision !== undefined) {
+    if (summary.revision > detail.revision) return true
+    if (summary.revision < detail.revision) return false
+  }
   return summary.updatedAt > detail.updatedAt
     || summary.status !== detail.status
     || summary.stepId !== detail.stepId
+}
+
+function staleRefetchSignature(
+  summary: Pick<RunSummary, 'revision' | 'status' | 'stepId' | 'updatedAt'>,
+  detail: Pick<WorkflowRun, 'revision' | 'status' | 'stepId' | 'updatedAt'>,
+): string {
+  return `${summary.revision ?? ''}:${summary.updatedAt}:${summary.status}:${summary.stepId}|${detail.revision}:${detail.updatedAt}:${detail.status}:${detail.stepId}`
 }
 
 function indexState(
@@ -288,6 +304,8 @@ export class WorkflowClientStore {
   private readonly runWatchers = new Map<string, number>()
   private readonly runControllers = new Map<string, AbortController>()
   private readonly runGenerations = new Map<string, number>()
+  private readonly pendingRunRefetch = new Set<string>()
+  private readonly lastStaleRefetchSignature = new Map<string, string>()
   private readonly sessionWatchers = new Map<string, number>()
   private readonly sessionControllers = new Map<string, AbortController>()
   private readonly sessionGenerations = new Map<string, number>()
@@ -369,16 +387,61 @@ export class WorkflowClientStore {
     return false
   }
 
+  private latestKnownSummary(runId: string): RunSummary | undefined {
+    let best: RunSummary | undefined
+    let bestSeq = -1
+    const consider = (candidate: RunSummary | undefined, seq: number) => {
+      if (!candidate) return
+      if (!best || shouldReplace(best, candidate, seq >= bestSeq)) {
+        best = candidate
+        bestSeq = seq
+      }
+    }
+    consider(this.snapshot.state?.runs.find(item => item.id === runId), this.stateSeq)
+    for (const entry of this.sessionOverlays.values()) {
+      consider(entry.data.runs.find(item => item.id === runId), entry.seq)
+    }
+    return best
+  }
+
   private revalidateStaleRuns(summaries: readonly RunSummary[]): void {
     if (this.disposed) return
     for (const summary of summaries) {
       const isObserved = this.runWatchers.has(summary.id) || this.snapshot.focusedRunId === summary.id
-      if (!isObserved || this.runControllers.has(summary.id)) continue
+      if (!isObserved) continue
       const cached = this.snapshot.runsById[summary.id]
-      if (cached && isDetailBehindSummary(cached, summary)) {
-        void this.fetchRun(summary.id)
+      if (!cached || !isDetailBehindSummary(cached, summary)) {
+        this.pendingRunRefetch.delete(summary.id)
+        this.lastStaleRefetchSignature.delete(summary.id)
+        continue
       }
+      if (this.runControllers.has(summary.id)) {
+        // Coalesce into a single follow-up fetch when the in-flight request settles.
+        this.pendingRunRefetch.add(summary.id)
+        continue
+      }
+      const signature = staleRefetchSignature(summary, cached)
+      if (this.lastStaleRefetchSignature.get(summary.id) === signature) continue
+      this.lastStaleRefetchSignature.set(summary.id, signature)
+      void this.fetchRun(summary.id)
     }
+  }
+
+  private maybeScheduleFollowUpRunFetch(runId: string): void {
+    if (this.disposed) return
+    this.pendingRunRefetch.delete(runId)
+    const isObserved = this.runWatchers.has(runId) || this.snapshot.focusedRunId === runId
+    if (!isObserved || this.runControllers.has(runId)) return
+    const summary = this.latestKnownSummary(runId)
+    const detail = this.snapshot.runsById[runId]
+    if (!summary || !detail || !isDetailBehindSummary(detail, summary)) {
+      this.lastStaleRefetchSignature.delete(runId)
+      return
+    }
+    const signature = staleRefetchSignature(summary, detail)
+    if (this.lastStaleRefetchSignature.get(runId) === signature) return
+    this.lastStaleRefetchSignature.set(runId, signature)
+    void this.fetchRun(runId)
   }
 
   private resyncAll(): void {
@@ -604,16 +667,21 @@ export class WorkflowClientStore {
     this.runControllers.set(runId, controller)
     const generation = (this.runGenerations.get(runId) ?? 0) + 1
     this.runGenerations.set(runId, generation)
+    let fetched: WorkflowRun | undefined
     try {
       const next = await this.client.run(runId, controller.signal)
       if (this.disposed || controller.signal.aborted || this.runGenerations.get(runId) !== generation) return undefined
+      fetched = next
       this.upsertRun(next)
-      return next
     } catch {
       return undefined
     } finally {
       if (this.runControllers.get(runId) === controller) this.runControllers.delete(runId)
     }
+    if (fetched !== undefined) {
+      this.maybeScheduleFollowUpRunFetch(runId)
+    }
+    return fetched
   }
 
   watchRun(runId: string): () => void {
@@ -621,6 +689,7 @@ export class WorkflowClientStore {
     const count = this.runWatchers.get(runId) ?? 0
     this.runWatchers.set(runId, count + 1)
     if (count === 0) {
+      this.lastStaleRefetchSignature.delete(runId)
       void this.fetchRun(runId)
     }
     this.syncFallbackPoll()
@@ -634,6 +703,8 @@ export class WorkflowClientStore {
         this.runWatchers.delete(runId)
         this.runControllers.get(runId)?.abort()
         this.runControllers.delete(runId)
+        this.pendingRunRefetch.delete(runId)
+        this.lastStaleRefetchSignature.delete(runId)
       } else {
         this.runWatchers.set(runId, current - 1)
       }
@@ -645,21 +716,35 @@ export class WorkflowClientStore {
     if (this.disposed) return
     const existing = this.snapshot.runsById[run.id]
     if (existing && existing.revision > run.revision) return
+    const knownSummary = this.latestKnownSummary(run.id)
+    const detailBehindSummary = knownSummary !== undefined && isDetailBehindSummary(run, knownSummary)
+    if (detailBehindSummary) {
+      // Never roll back a fresher known summary with a delayed older detail snapshot.
+      if (!existing || run.revision > existing.revision) {
+        this.emit({ runsById: { ...this.snapshot.runsById, [run.id]: run } })
+      }
+      return
+    }
+    this.lastStaleRefetchSignature.delete(run.id)
     const runsById = { ...this.snapshot.runsById, [run.id]: run }
     const summary = summarizeRun(run)
     if (run.sessionId) {
       const overlay = this.sessionOverlays.get(run.sessionId)
       if (overlay) {
-        this.sessionOverlays.set(run.sessionId, {
-          data: {
-            ...overlay.data,
-            runs: [summary, ...overlay.data.runs.filter(item => item.id !== run.id)],
-          },
-          seq: ++this.mergeSeq,
-        })
+        const existingOverlaySummary = overlay.data.runs.find(item => item.id === run.id)
+        if (!existingOverlaySummary || shouldReplace(existingOverlaySummary, summary, true)) {
+          this.sessionOverlays.set(run.sessionId, {
+            data: {
+              ...overlay.data,
+              runs: [summary, ...overlay.data.runs.filter(item => item.id !== run.id)],
+            },
+            seq: ++this.mergeSeq,
+          })
+        }
       }
     }
-    const nextState = this.snapshot.state
+    const existingGlobalSummary = this.snapshot.state?.runs.find(item => item.id === run.id)
+    const nextState = this.snapshot.state && (!existingGlobalSummary || shouldReplace(existingGlobalSummary, summary, true))
       ? {
         ...this.snapshot.state,
         runs: [summary, ...this.snapshot.state.runs.filter(item => item.id !== run.id)].slice(0, 100),
@@ -853,6 +938,8 @@ export class WorkflowClientStore {
     this.runWatchers.clear()
     this.sessionWatchers.clear()
     this.sessionOverlays.clear()
+    this.pendingRunRefetch.clear()
+    this.lastStaleRefetchSignature.clear()
     this.listeners.clear()
   }
 }

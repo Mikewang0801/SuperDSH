@@ -87,6 +87,7 @@ export interface WorkflowRun {
 }
 export interface RunSummary {
   id: string
+  revision?: number
   status: WorkflowRunStatus
   createdAt: number
   updatedAt: number

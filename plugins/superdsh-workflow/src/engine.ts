@@ -272,7 +272,7 @@ export class WorkflowEngine {
     const completedSteps = new Set(run.turns.filter(turn => turn.finishedAt !== undefined && turn.report !== undefined).map(turn => turn.stepId)).size
     const lastTurn = run.turns.at(-1)
     return {
-      id: run.id, status: run.status, createdAt: run.createdAt, updatedAt: run.updatedAt,
+      id: run.id, revision: run.revision, status: run.status, createdAt: run.createdAt, updatedAt: run.updatedAt,
       executionMode: run.executionMode, templateId: run.template.id, templateName: run.template.name,
       task: run.task, cwd: run.cwd, stepId: run.stepId, stepTitle: step?.title ?? run.stepId,
       stepIndex, totalSteps: run.template.steps.length, completedSteps,

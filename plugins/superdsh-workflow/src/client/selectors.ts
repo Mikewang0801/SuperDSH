@@ -241,13 +241,18 @@ export function resolveRunViewPresentation(
 
 /**
  * Determine whether a cached `WorkflowRun` detail is older than a fresher `RunSummary`
- * returned by `GET /state` or `GET /session/status`.
+ * returned by `GET /state` or `GET /session/status`. Prefers authoritative server `revision`
+ * when present, falling back to `updatedAt` / `status` / `stepId`.
  */
 export function isRunDetailStale(
-  detail: Pick<WorkflowRun, 'status' | 'stepId' | 'updatedAt'> | undefined,
-  summary: Pick<RunSummary, 'status' | 'stepId' | 'updatedAt'> | undefined,
+  detail: Pick<WorkflowRun, 'revision' | 'status' | 'stepId' | 'updatedAt'> | undefined,
+  summary: Pick<RunSummary, 'revision' | 'status' | 'stepId' | 'updatedAt'> | undefined,
 ): boolean {
   if (!detail || !summary) return false
+  if (summary.revision !== undefined) {
+    if (summary.revision > detail.revision) return true
+    if (summary.revision < detail.revision) return false
+  }
   return summary.updatedAt > detail.updatedAt
     || summary.status !== detail.status
     || summary.stepId !== detail.stepId
